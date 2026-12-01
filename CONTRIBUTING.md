@@ -93,7 +93,7 @@ docs(changelog): record the publication-figures guide
 
 Types in use: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `release`. The body, when there is one, explains *why*: the constraint, the bug's mechanism, the alternative that was rejected. The diff already says what.
 
-A blank line separates the subject from the body, and a body paragraph is one line, not wrapped by hand; list items and indented blocks may follow one another. Commits carry no trailers such as `Co-Authored-By:`, and a `fixup!` or `squash!` commit is squashed before review. `scripts/check_commit_msg.py` holds these rules, as the commit-msg hook and in CI over every commit a pull request adds.
+A blank line separates the subject from the body, and a body paragraph is one line, not wrapped by hand; list items and indented blocks may follow one another. Commits carry no trailers such as `Co-Authored-By:`, and a `fixup!` or `squash!` commit is squashed before review. The commit message check of [gate-kit](https://github.com/VictorS-67/gate-kit) holds these rules, as the commit-msg hook and in CI over every commit a pull request adds, both at the version that `.pre-commit-config.yaml` names. pybvh's own values, the subject's form and its limit, are in `.github/gate-kit.toml`.
 
 A commit that only reformats code is listed in `.git-blame-ignore-revs`, so that `git blame` attributes each line to the change that wrote it. GitHub's blame view reads that file on its own; point your clone at it once with `git config blame.ignoreRevsFile .git-blame-ignore-revs`. The listed hash must be the one that lands on `main`, so a PR carrying such a commit is merged with a merge commit.
 

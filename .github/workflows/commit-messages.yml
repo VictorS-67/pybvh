@@ -18,13 +18,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      # Every commit the pull request adds, merge commits skipped. The rules
-      # are in CONTRIBUTING.md under "Commits".
-      - run: python scripts/check_commit_msg.py --range "origin/${BASE_REF}..${HEAD_SHA}"
-        env:
-          BASE_REF: ${{ github.base_ref }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      # Every commit the pull request adds, merge commits skipped. The check is
+      # gate-kit's, at the version named here, which is also the `rev` of its
+      # hook in .pre-commit-config.yaml. The rules are in CONTRIBUTING.md under
+      # "Commits", and pybvh's own values for them in .github/gate-kit.toml.
+      - uses: VictorS-67/gate-kit/commit-messages@v0.1.2

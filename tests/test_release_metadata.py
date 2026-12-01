@@ -162,3 +162,30 @@ def test_pre_commit_runs_the_ruff_the_lint_group_pins():
         f"pyproject.toml pins ruff=={pins[0]} in its lint group, but "
         f".pre-commit-config.yaml runs the ruff hooks at rev {revs[0]}: bump the two together"
     )
+
+
+def test_the_hook_and_ci_run_the_commit_message_check_at_one_version():
+    # PyYAML comes with the dev group, with pre-commit.
+    import yaml
+
+    both = ".pre-commit-config.yaml's gate-kit rev and the Commit messages workflow's step"
+    hooks = yaml.safe_load(_read(".pre-commit-config.yaml"))
+    revs = [
+        str(repo.get("rev", ""))
+        for repo in hooks.get("repos", [])
+        if str(repo.get("repo", "")).rstrip("/").endswith("VictorS-67/gate-kit")
+    ]
+    workflow = yaml.safe_load(_read(".github/workflows/commit-messages.yml"))
+    action = "VictorS-67/gate-kit/commit-messages@"
+    versions = [
+        str(step["uses"]).removeprefix(action)
+        for step in workflow["jobs"]["commit-messages"]["steps"]
+        if str(step.get("uses", "")).startswith(action)
+    ]
+    assert len(revs) == 1 and len(versions) == 1, (
+        f"expected one version of gate-kit in each of {both}; found revs {revs} and steps {versions}"
+    )
+    assert revs[0] == versions[0], (
+        f".pre-commit-config.yaml runs gate-kit's hook at rev {revs[0]}, but the Commit messages "
+        f"workflow runs its step at {versions[0]}: bump the two together"
+    )

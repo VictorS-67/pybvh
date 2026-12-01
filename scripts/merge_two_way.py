@@ -100,7 +100,6 @@ HELD_FILES = frozenset(
         # The tests of the scripts the checks run.
         "tests/test_check_no_import_skips.py",
         "tests/test_check_pr_hygiene.py",
-        "tests/test_commit_messages.py",
         "tests/test_version_changed.py",
         "tests/test_merge_two_way.py",
         # The public namespace and the test that holds the package to it.

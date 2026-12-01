@@ -1,0 +1,8 @@
+# pybvh's own values for the checks of gate-kit (https://github.com/VictorS-67/gate-kit), which read
+# this file. Each table holds one check's settings.
+
+# The commit message check: CONTRIBUTING.md, "Commits".
+[commit-messages]
+subject-pattern = '(?:feat|fix|refactor|test|docs|chore|release)(?:\([^()]+\))?: \S.*'
+subject-form = "`type(scope): subject` with a type from feat, fix, refactor, test, docs, chore, release"
+subject-max-length = 72

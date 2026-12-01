@@ -30,10 +30,11 @@ repos:
         args: [--check]
         types_or: [jupyter]
 
-  - repo: local
+  # The commit message check is gate-kit's, at the version `rev` names, which
+  # is also the version of its step in the Commit messages workflow:
+  # tests/test_release_metadata.py holds the two equal. It reads pybvh's own
+  # values from .github/gate-kit.toml.
+  - repo: https://github.com/VictorS-67/gate-kit
+    rev: v0.1.0
     hooks:
-      - id: commit-message
-        name: commit message
-        entry: python scripts/check_commit_msg.py
-        language: python
-        stages: [commit-msg]
+      - id: commit-messages

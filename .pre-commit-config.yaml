@@ -35,6 +35,6 @@ repos:
   # tests/test_release_metadata.py holds the two equal. It reads pybvh's own
   # values from .github/gate-kit.toml.
   - repo: https://github.com/VictorS-67/gate-kit
-    rev: v0.1.0
+    rev: v0.1.1
     hooks:
       - id: commit-messages

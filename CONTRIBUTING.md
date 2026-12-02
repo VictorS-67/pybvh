@@ -40,7 +40,7 @@ Before marking a PR ready:
 - `CHANGELOG.md` has its entry (see below), unless the change is invisible to users
 - docstrings name any convention the change chose (see "Name every convention choice" in `CODING_STANDARDS.md`)
 - the branch is rebased on its current base, which is `main`, or its parent branch while the PR is stacked; an integration branch is built on the current `main`; a pull request that merges itself may instead carry the catch-up merges of `main` that the `merge-two-way` workflow adds (see "Keeping a branch current")
-- the branch has passed the review described in "The review before ready", and its fixes are in
+- the review described in "The review before ready" has ended, and its fixes are in
 - the required checks have run green against the current base
 
 For a pull request that merges itself (see "Merging"), marking it ready is the last step before the merge.
@@ -69,7 +69,9 @@ The reviewer reads the diff with the parent issue, `CODING_STANDARDS.md` and the
 - every Evidence claim that behaviour is preserved names the command or test that shows it;
 - "Needs your eyes on" holds decisions to weigh, not merge instructions.
 
-Each finding is triaged by how realistic it is: a **regression** breaks something that worked, a **likely** defect is one realistic use will hit, a **theoretical** one needs a contrived input. The reviewer reports the findings and does not change the branch. The author commits the fix for each regression and likely defect, and a new round, a fresh review like the first, reads the result: the maintainer receives fixed code rather than review comments, and no reviewer reviews their own fix. A fix that does to prose (a PR body, a comment, a docstring, a CHANGELOG row) exactly what its finding asks, and changes no code or test, needs no new round: when every fix of a round is of that kind, the review ends with them. A theoretical finding becomes a note on the issue, not a fix. A finding that is a judgement call rather than a defect goes to "Needs your eyes on". The author may decline a finding they disagree with, but not silently: the disagreement and its reason go to "Needs your eyes on".
+Each finding is triaged by how realistic it is: a **regression** breaks something that worked, a **likely** defect is one realistic use will hit, a **theoretical** one needs a contrived input. The reviewer reports the findings and does not change the branch. The author commits the fix for each regression and likely defect, and a fix-check, a fresh review of the fixes alone (below), reads the result: the maintainer receives fixed code rather than review comments, and no reviewer reviews their own fix. A fix answers the fault its finding names, in every case it covers and in every place that states it, with the fewest words, and makes no other change; a choice it makes goes to "Needs your eyes on". A fix that does to prose (a PR body, a comment, a docstring, a CHANGELOG row) exactly what its finding asks, and changes no code or test, needs no new round: when every fix of a round is of that kind, the review ends with them. A theoretical finding becomes a note on the issue, not a fix. A finding that is a judgement call rather than a defect goes to "Needs your eyes on". The author may decline a finding they disagree with, but not silently: the disagreement and its reason go to "Needs your eyes on".
+
+The review above is round 1, and each round after it is a fix-check. A fix-check reads the findings of the round before, the author's account of each, and the diff of the commits that fix them, and answers per finding `answered`, `unanswered`, `broke` or `not fixed`; it also names each break that no finding names. An `unanswered` or `broke` answer blocks, and so does such a break: the author fixes each as above. There are at most two fix-checks. After the second, what is still open goes to "Needs your eyes on" and the PR is marked ready, except that a pull request that merges itself (see "Merging") and has a point open stays a draft for the maintainer. A further round needs the maintainer's word.
 
 Each finding also names its class, the kind of defect it is, so that it points at the rule it breaks: a finding is written as its triage word and its class, such as "likely, `weak-assertion`". Each class is a term with a proper meaning, and a finding takes the class whose meaning covers it, not the nearest one stretched to fit. The classes that open rules in `CODING_STANDARDS.md`, each rule stating what the work should be, are `tautological-test`, `weak-assertion`, `overspecified-test` and `test-gap` in "Tests"; `shallow-module`, `mysterious-name`, `inconsistent-naming`, `magic-literal`, `duplication`, `dead-code`, `speculative-generality` and `band-aid-fix` in "Code and API quality"; and `narrating-comment`, `unverified-claim` and `incomplete-documentation` in "Docs". Three sit outside those rules:
 
@@ -77,7 +79,7 @@ Each finding also names its class, the kind of defect it is, so that it points a
 - `pr-hygiene`: the record around the change (its commits, the PR body and labels, the form or place of a CHANGELOG entry) breaks the rules on this page.
 - `other`: a finding no class covers.
 
-The PR is marked ready once the review's fixes are in and the required checks have run green against the current base.
+The PR is marked ready once the review has ended, its fixes are in, and the required checks have run green against the current base.
 
 ## Commits
 

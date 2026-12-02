@@ -13,7 +13,7 @@ Closes #
 **two-way | one-way.** <!-- Keep one; it is the PR's third label. Then what a revert of the merge undoes, or for a one-way PR, what it does not undo. -->
 
 **Needs your eyes on:**
-- <!-- The decisions taken while building: a choice between defensible options, a deliberate omission, a surprise. Or "None." Merge instructions go in one line after this list, not in it. -->
+- <!-- The decisions taken while building: a choice between defensible options, a deliberate omission, a surprise. The review's judgement calls, declined findings and the points it left open at its end. Or "None." Merge instructions go in one line after this list, not in it. -->
 
 ## Change outline
 

@@ -59,7 +59,7 @@ Test inventories, review rounds and per-commit detail belong in the commits and 
 
 ## The review before ready
 
-Every PR is reviewed before it is marked ready, by someone who did not write it: a person, or an agent working in a fresh context that holds none of the author's working notes. The checks hold the mechanical rules; this review holds what they cannot, so that the maintainer receives a branch whose open questions are the decisions its body lists.
+Every PR is reviewed before it is marked ready, by someone who did not write it: a person, or an agent working in a fresh context that holds none of the author's working notes. The checks hold the mechanical rules; this review holds what they cannot, so that the maintainer receives a branch whose open questions are the points its body lists under "Needs your eyes on".
 
 The reviewer reads the diff with the parent issue, `CODING_STANDARDS.md` and the PR body, and checks that:
 

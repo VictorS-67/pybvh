@@ -166,6 +166,30 @@ class TestScale:
             [6.0, 210, 0],
         ]
 
+    @pytest.mark.parametrize("factor", [-1.0, 0.0])
+    def test_a_refused_factor_leaves_the_clip_untouched(self, factor):
+        # A root that moves, so that root_pos would show a change too.
+        table = _table()
+        table[0]["pos_channels"] = "XYZ"
+        clip = Bvh(
+            nodes=nodes_from_table(table),
+            root_pos=[[1.0, 2, 3], [4, 5, 6]],
+            joint_angles=np.zeros((2, 3, 3)),
+            joint_translations=_translations([0.0, 3]),
+            frame_time=0.1,
+            world_up="+y",
+        )
+        with pytest.raises(ValueError):
+            clip.scale(factor, inplace=True)
+        assert [node.offset.tolist() for node in clip.nodes] == [
+            [0.0, 0, 0],
+            [0.0, 90, 0],
+            [0.0, 10, 0],
+            [0.0, 5, 0],
+        ]
+        assert clip.root_pos.tolist() == [[1.0, 2, 3], [4, 5, 6]]
+        assert clip.joint_translations.tolist() == [[[0.0, 90, 0]], [[3.0, 90, 0]]]
+
 
 class TestTheOffsetReplacingPath:
     def test_it_refuses_to_leave_the_translations_unsaid(self):

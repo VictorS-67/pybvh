@@ -719,6 +719,172 @@ class TestReorientWorldUpRotatesTheGuess:
         assert computations.world_up == guesses
 
 
+def _mirror(bvh, call, inplace, **kwargs):
+    """Mirror ``bvh`` with the function or the method, in place or not, and
+    return the mirrored clip."""
+    if call == "function":
+        result = transforms.mirror(bvh, inplace=inplace, **kwargs)
+    else:
+        result = bvh.mirror(inplace=inplace, **kwargs)
+    return bvh if inplace else result
+
+
+@pytest.mark.parametrize("inplace", [False, True], ids=["copy", "inplace"])
+@pytest.mark.parametrize("call", ["function", "method"])
+class TestMirrorAlongWorldUpCarriesWorldUp:
+    """A mirror whose lateral axis is world up reverses world up, guessed or
+    set, with the frames (#136); a mirror along another axis keeps it."""
+
+    def test_the_guess_is_reversed(self, call, inplace):
+        bvh = read_bvh_file(EXAMPLE)  # guesses '+z' from its first frame
+        floor = bvh.floor_height
+        mirrored = _mirror(bvh, call, inplace, lateral="z")
+        assert mirrored.world_up == "-z"
+        assert mirrored.world_up_inferred == "-z"
+        report = mirrored.orientation_report
+        assert report.world_up_source == "first_frame"
+        # The copy inherits the guess its source made; in place, it stays
+        # the clip's own.
+        assert report.world_up_inherited is not inplace
+        # The floor of the source, reflected through the plane z = 0.
+        assert mirrored.floor_height == pytest.approx(-floor)
+        if not inplace:  # the source keeps its own guess
+            assert bvh.world_up == "+z"
+            assert bvh.orientation_report.world_up_source == "first_frame"
+            assert not bvh.orientation_report.world_up_inherited
+
+    def test_a_set_axis_is_reversed_and_stays_set(self, call, inplace):
+        bvh = read_bvh_file(EXAMPLE, world_up="+z")
+        floor = bvh.floor_height
+        mirrored = _mirror(bvh, call, inplace, lateral="z")
+        assert mirrored.world_up == "-z"
+        assert mirrored.orientation_report.world_up_source == "set"
+        assert mirrored.floor_height == pytest.approx(-floor)
+        if not inplace:  # the source keeps its set axis
+            assert bvh.world_up == "+z"
+            assert bvh.orientation_report.world_up_source == "set"
+
+    def test_a_set_axis_with_no_guess_yet_guesses_from_the_new_frames(
+        self, call, inplace, computations
+    ):
+        bvh = read_bvh_file(EXAMPLE, world_up="+z")  # nothing guessed
+        guesses = computations.world_up
+        mirrored = _mirror(bvh, call, inplace, lateral="z")
+        assert computations.world_up == guesses
+        mirrored.world_up = "auto"
+        assert mirrored.world_up == "-z"
+        assert computations.world_up == guesses + 1
+        assert mirrored.world_up_inferred == "-z"
+
+    def test_an_inherited_guess_is_reversed_and_stays_inherited(self, call, inplace):
+        sliced = read_bvh_file(EXAMPLE)[5:]  # inherits the guess '+z'
+        assert sliced.orientation_report.world_up_inherited
+        mirrored = _mirror(sliced, call, inplace, lateral="z")
+        assert mirrored.world_up == "-z"
+        report = mirrored.orientation_report
+        assert report.world_up_inherited
+        assert report.world_up_source == "first_frame"
+        if not inplace:  # the source keeps its inherited guess
+            assert sliced.world_up == "+z"
+            assert sliced.orientation_report.world_up_inherited
+            assert sliced.orientation_report.world_up_source == "first_frame"
+
+    def test_a_signed_lateral_axis_along_world_up_reverses_it(self, call, inplace):
+        bvh = read_bvh_file(EXAMPLE)  # guesses '+z'
+        mirrored = _mirror(bvh, call, inplace, lateral="-z")
+        assert mirrored.world_up == "-z"
+
+    def test_a_horizontal_world_up_is_reversed_along_its_axis(self, call, inplace):
+        bvh = read_bvh_file(EXAMPLE).reorient_world_up("+x")
+        mirrored = _mirror(bvh, call, inplace, lateral="x")
+        assert mirrored.world_up == "-x"
+
+    def test_the_guess_under_a_wrong_set_axis_is_reversed(self, call, inplace):
+        # The guess '+z' is made at load, then overridden by a wrong '+x',
+        # which a mirror along z keeps; clearing it gives the guess, reversed.
+        bvh = read_bvh_file(EXAMPLE)
+        bvh.world_up = "+x"
+        mirrored = _mirror(bvh, call, inplace, lateral="z")
+        assert mirrored.world_up == "+x"
+        mirrored.world_up = "auto"
+        assert mirrored.world_up == "-z"
+
+    def test_the_automatic_axis_along_world_up_reverses_it(self, call, inplace):
+        # Lying on its side, the rest pose's left is '+z', world up.
+        side = read_bvh_file(EXAMPLE).reorient_rest_up("+x")
+        assert side.orientation_report.rest_left == "+z"
+        mirrored = _mirror(side, call, inplace)
+        assert mirrored.world_up == "-z"
+
+    def test_a_mirror_along_another_axis_keeps_world_up(self, call, inplace):
+        bvh = read_bvh_file(EXAMPLE)  # rest left '-x'
+        mirrored = _mirror(bvh, call, inplace)
+        assert mirrored.world_up == "+z"
+        assert mirrored.world_up_inferred == "+z"
+
+    def test_a_slice_of_the_mirrored_clip_inherits_the_reversed_axis(self, call, inplace):
+        mirrored = _mirror(read_bvh_file(EXAMPLE), call, inplace, lateral="z")
+        sliced = mirrored[5:]
+        assert sliced.world_up == "-z"
+        assert sliced.orientation_report.world_up_inherited
+
+    def test_the_guess_is_not_made_again(self, call, inplace, computations):
+        bvh = read_bvh_file(EXAMPLE)
+        guesses = computations.world_up
+        mirrored = _mirror(bvh, call, inplace, lateral="z")
+        assert mirrored.world_up == "-z"
+        assert computations.world_up == guesses
+
+    def test_a_clip_with_no_frames_guesses_from_the_mirrored_clip(
+        self, call, inplace, computations
+    ):
+        # A skeleton-only clip with no world up set has guessed nothing;
+        # its rest pose stands along '+z', the axis its guess will read.
+        skeleton = Bvh(nodes=read_bvh_file(EXAMPLE).nodes)
+        guesses = computations.world_up
+        mirrored = _mirror(skeleton, call, inplace, lateral="z")
+        assert computations.world_up == guesses
+        assert mirrored.world_up == "-z"
+        assert computations.world_up == guesses + 1
+        report = mirrored.orientation_report
+        assert report.world_up_source == "rest_up"
+        assert not report.world_up_inherited
+
+    def test_a_guess_that_warned_does_not_warn_again(self, call, inplace):
+        # bvh_test3's frame 0 ('+z') and rest pose ('+y') disagree: the
+        # guess at load warns, and the reversed guess is the same guess.
+        with pytest.warns(UserWarning, match="Rest pose suggests"):
+            bvh = read_bvh_file(TEST3)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            mirrored = _mirror(bvh, call, inplace, lateral="z")
+            assert mirrored.world_up == "-z"
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda bvh: bvh.mirror(lateral="z", inplace=True),
+        lambda bvh: bvh.reorient_world_up("+y", inplace=True),
+    ],
+    ids=["mirror", "reorient_world_up"],
+)
+def test_a_refused_edit_in_place_leaves_world_up_as_it_was(edit):
+    # The setters permit root_pos and joint_angles to disagree on frame
+    # count between two assignments; an edit in place refuses such a clip.
+    bvh = read_bvh_file(EXAMPLE, world_up="+z")
+    bvh.joint_angles = bvh.joint_angles[:-1]
+    with pytest.raises(ValueError, match="disagree on frame count"):
+        edit(bvh)
+    assert bvh.world_up == "+z"
+    assert bvh.orientation_report.world_up_source == "set"
+    # The second assignment makes the arrays agree; the frames, untouched,
+    # are guessed to have the axis they had.
+    bvh.root_pos = bvh.root_pos[:-1]
+    bvh.world_up = "auto"
+    assert bvh.world_up == "+z"
+
+
 # ========================================================================
 #  Feature 4: reorient_rest_up
 # ========================================================================

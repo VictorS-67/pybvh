@@ -135,7 +135,7 @@ Names follow one rule: a name ending in `_axis` holds an `Axis`, and a signed ax
 A signed axis such as `'+y'` or `'-z'`, the form every orientation property speaks; `parse_axis` turns it into an `Axis(index, sign, vector)`.
 
 **World up**:
-The signed axis that points against gravity in the animation, guessed from the first frame, else from rest up as a labelled guess, and inherited by every clip derived from the clip. Settable, and a set value is kept until the user changes it.
+The signed axis that points against gravity in the animation, guessed from the first frame, else from rest up as a labelled guess, and inherited by every clip derived from the clip. Settable, and a set value is kept until the user changes it or a mirror along it reverses it.
 _Avoid_: vertical axis
 
 **Rest up**:

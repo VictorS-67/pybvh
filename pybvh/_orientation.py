@@ -1496,8 +1496,10 @@ class OrientationReport:
     world_up_inherited : bool
         True when the guess was made on the clip this one was derived
         from (a slice, a copy, a transformed clip, a pickle) and taken
-        over as it was: ``world_up_source`` is then the source of that
-        original guess. False for an axis set by the user and for a
+        over, as it was or carried with the frames by an edit that
+        moves the scene as a whole (a ``mirror`` along it,
+        ``reorient_world_up``): ``world_up_source`` is then the source
+        of that original guess. False for an axis set by the user and for a
         guess made on this clip's own frames.
     lr_mapping_source : {"set", "names"} or None
         Where the L/R mapping the rest left is read from comes from:

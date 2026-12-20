@@ -1681,26 +1681,34 @@ class Bvh:
         if self.frame_count > 0 and len(self.nodes) > 1 and self._has_body():
             _ = self.world_up
 
-    def _rotate_world_up_guess(self, rotation: npt.NDArray[np.float64]) -> None:
-        """Turn the guessed world up, inferred or inherited, by an
-        axis-aligned ``rotation`` of the whole scene.
+    def _carry_world_up(self, scene_map: npt.NDArray[np.float64]) -> None:
+        """Carry world up, guessed and set, by ``scene_map``, the
+        axis-aligned orthogonal map (a rotation or a reflection) an edit
+        applies to the whole scene.
 
-        ``reorient_world_up`` rotates every frame and offset by
-        ``rotation``, so the axis guessed before is, exactly, the axis
-        those frames would be guessed to have now; turning it keeps the
-        guess made once (ADR 0003, decision 3), and the guess
-        :attr:`world_up` warned about turns with it, so the turned guess
-        does not warn again. A clip that has guessed nothing is left to
-        guess from its new frames.
+        The edit maps every frame and offset by ``scene_map``, so mapping
+        the guess moves it with the frames it was made on, and the guess
+        made once stays the clip's answer (ADR 0003, decision 3); the guess
+        :attr:`world_up` warned about is mapped with it, so the mapped
+        guess does not warn again. A set axis is
+        the user's statement about the frames, so it is mapped too and
+        stays set. A clip that has guessed nothing is left to guess from
+        its new frames.
         """
+
+        def mapped(axis: str) -> str:
+            carried = _get_main_direction(scene_map @ _axis_to_vector(axis))
+            assert carried is not None  # an orthogonal map keeps a unit vector unit
+            return carried
+
         derived = self._derived
         for name in ("inferred_world_up", "inherited_world_up", "world_up_guess_announced"):
             guess = getattr(derived, name)
             if guess is not None:
-                turned = _get_main_direction(rotation @ _axis_to_vector(guess.axis))
-                assert turned is not None  # a rotation keeps a unit vector unit
-                setattr(derived, name, guess._replace(axis=turned))
-        # The turned guess is the world up every value measured along it
+                setattr(derived, name, guess._replace(axis=mapped(guess.axis)))
+        if self._world_up_override is not None:
+            self._world_up_override = mapped(self._world_up_override)
+        # The mapped axis is the world up every value measured along it
         # now reads, as a new override is.
         derived.world_up_changed()
 
@@ -1803,7 +1811,8 @@ class Bvh:
           until you assign another, and every clip derived from this one
           keeps it set. :meth:`reorient_world_up` also turns the guessed
           axis with the frames, so clearing its axis gives the one the
-          rotated frames show.
+          rotated frames show. A :meth:`mirror` whose lateral axis is
+          world up reverses it with the frames, and it stays set.
         - **Inferred**: guessed from this clip's own first frame, for a
           clip read from a file or built from arrays. It is guessed again
           when you assign :attr:`root_pos`, :attr:`joint_angles`,
@@ -1824,7 +1833,10 @@ class Bvh:
           :meth:`extract_joints` and a pickle. Cutting, resampling or
           transforming a clip does not change which way is up, though a
           slice whose first frame is a crouch or a fall would be guessed
-          differently on its own. Assigning motion to the derived clip
+          differently on its own. The one exception is a :meth:`mirror`
+          whose lateral axis is world up: it reverses the inherited axis
+          with the frames, as it reverses a guess of the clip's own,
+          without guessing again. Assigning motion to the derived clip
           guesses again, as for an inferred axis; setting
           :attr:`lr_mapping` or :attr:`body_anchor` on it does not.
 
@@ -3934,8 +3946,8 @@ class Bvh:
         Parameters
         ----------
         scale : float
-            Uniform scale factor. Only scalars are accepted: per-axis
-            world factors applied to parent-local offsets are not
+            Uniform scale factor, positive. Only scalars are accepted:
+            per-axis world factors applied to parent-local offsets are not
             geometrically meaningful once joints rotate during animation.
         inplace : bool, optional
             If True, modify self and return None.
@@ -3946,6 +3958,18 @@ class Bvh:
         Returns
         -------
         None or Bvh
+
+        Raises
+        ------
+        TypeError
+            If ``scale`` is not a scalar.
+        ValueError
+            If ``scale`` is negative or 0 (``-0.0`` included), before any
+            change to the clip. A negative factor would reflect the clip
+            through the origin, upside down and back to front, with its left
+            joints still labelled left: to reflect the clip, call
+            :meth:`mirror`; to resize it, pass a positive factor. A factor
+            of 0 would collapse every bone to length 0.
         """
         if isinstance(scale, bool) or not isinstance(scale, (int, float, np.integer, np.floating)):
             raise TypeError(
@@ -3956,6 +3980,19 @@ class Bvh:
             )
 
         factor = float(scale)
+        if factor == 0:
+            raise ValueError(
+                f"scale must be positive, got {factor}: a factor of 0 would "
+                "collapse every bone to length 0."
+            )
+        if factor < 0:
+            raise ValueError(
+                f"scale must be positive, got {factor}: a negative factor "
+                "would reflect the clip through the origin, upside down and "
+                "back to front, with its left joints still labelled left. "
+                "To reflect the clip, call mirror(); to resize it, pass a "
+                "positive factor."
+            )
         target = self if inplace else self.copy()
         # root_pos first: the offset edit sets a static root's root_pos
         # to its new offset, which a later scaling would scale twice.

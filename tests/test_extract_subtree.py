@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from six_channel_fixtures import blender_style_text
 
 from pybvh import Bvh, nodes_from_table, read_bvh_file
 
@@ -201,3 +202,109 @@ def test_a_clip_without_motion_gives_its_subtree_with_no_frame():
     assert subtree.frame_count == 0
     assert subtree.joint_angles.shape == (0, 2, 3)
     assert subtree.node_positions().shape == (0, 3, 3)
+
+
+# The children of the static root __0 in ik_targets_static_root, each with the
+# positions in the source's ``nodes`` of the nodes it keeps, its column of
+# ``joint_angles`` and its column of ``joint_translations``: the two foot
+# targets with their end sites, then the hips and the figure below them.
+UNDER_A_STATIC_ROOT = {
+    "LeftFootIK": (range(1, 3), 1, 0),
+    "RightFootIK": (range(3, 5), 2, 1),
+    "Hips": (range(5, 32), 3, 2),
+}
+
+
+@pytest.fixture(params=UNDER_A_STATIC_ROOT.items(), ids=UNDER_A_STATIC_ROOT)
+def static_case(request):
+    """The source clip, the joint, the positions of the nodes it keeps, and
+    its columns of ``joint_angles`` and ``joint_translations``."""
+    joint, (kept, angle_column, translation_column) = request.param
+    source = read_bvh_file(BVH_DATA / "synthetic" / "ik_targets_static_root.bvh")
+    return source, joint, list(kept), angle_column, translation_column
+
+
+class TestUnderAStaticRoot:
+    """Nothing is converted: the kept joints' numbers are the file's."""
+
+    def test_the_kept_joints_keep_their_angles(self, static_case):
+        source, joint, kept, angle_column, _ = static_case
+        subtree = source.extract_subtree(joint)
+        columns = range(angle_column, angle_column + subtree.joint_count)
+        np.testing.assert_array_equal(subtree.joint_angles, source.joint_angles[:, columns])
+
+    def test_the_root_position_is_the_joint_s_translation_plus_the_static_root_s_offset(
+        self, static_case
+    ):
+        source, joint, _, _, translation_column = static_case
+        subtree = source.extract_subtree(joint)
+        np.testing.assert_array_equal(
+            subtree.root_pos, source.joint_translations[:, translation_column] + source.root.offset
+        )
+
+    def test_every_kept_node_keeps_its_world_position(self, static_case):
+        # Forward kinematics sums each node's position from the root, then
+        # adds root_pos: the subtree sums from the new root, so its sums
+        # round in another order, within float precision.
+        source, joint, kept, _, _ = static_case
+        subtree = source.extract_subtree(joint)
+        np.testing.assert_allclose(
+            subtree.node_positions(), source.node_positions()[:, kept], rtol=0, atol=1e-12
+        )
+
+    def test_the_subtree_is_written_and_read_back_as_an_equal_clip(self, static_case, tmp_path):
+        # Its numbers are the file's, so the file's 6 decimals hold them.
+        source, joint, _, _, _ = static_case
+        subtree = source.extract_subtree(joint)
+        subtree.write(tmp_path / "subtree.bvh")
+        assert read_bvh_file(tmp_path / "subtree.bvh") == subtree
+
+
+class TestUnderAStaticRootAboveTheOrigin:
+    """In ``blender_style_text``, the static root stands at 0 2 0, above the
+    hips (nodes 1 and 2) and a prop (nodes 3 and 4) that only rotates."""
+
+    @pytest.fixture
+    def source(self, tmp_path):
+        path = tmp_path / "blender_style.bvh"
+        path.write_text(blender_style_text(3))
+        return read_bvh_file(path)
+
+    def test_a_prop_without_position_channels_stands_at_its_offset_above_the_static_root(
+        self, source
+    ):
+        subtree = source.extract_subtree("Prop")
+        np.testing.assert_array_equal(subtree.root_pos, [[30, 2, 0]] * 3)
+        np.testing.assert_array_equal(subtree.joint_angles, source.joint_angles[:, [2]])
+
+    def test_the_translating_hips_stand_at_their_translation_above_the_static_root(self, source):
+        subtree = source.extract_subtree("Hips")
+        np.testing.assert_array_equal(subtree.root_pos, [[0, 92, 0], [10, 92, 5], [-3, 87, 2]])
+        np.testing.assert_array_equal(subtree.joint_angles, source.joint_angles[:, [1]])
+
+    @pytest.mark.parametrize(("joint", "kept"), [("Hips", [1, 2]), ("Prop", [3, 4])])
+    def test_every_kept_node_keeps_its_world_position(self, source, joint, kept):
+        subtree = source.extract_subtree(joint)
+        np.testing.assert_allclose(
+            subtree.node_positions(), source.node_positions()[:, kept], rtol=0, atol=1e-12
+        )
+
+    @pytest.mark.parametrize(
+        ("joint", "offset", "kept"), [("Hips", [0, 90, 0], [1, 2]), ("Prop", [30, 0, 0], [3, 4])]
+    )
+    def test_the_new_root_keeps_the_offset_of_the_file_and_its_rest_pose(
+        self, source, joint, offset, kept
+    ):
+        # The rest pose puts the static root at the origin, not at its
+        # offset, so the joint's rest-pose position is its own offset.
+        subtree = source.extract_subtree(joint)
+        np.testing.assert_array_equal(subtree.root.offset, offset)
+        np.testing.assert_array_equal(
+            subtree.rest_pose_positions() + subtree.root.offset, source.rest_pose_positions()[kept]
+        )
+
+    @pytest.mark.parametrize("joint", ["Hips", "Prop"])
+    def test_the_subtree_is_written_and_read_back_as_an_equal_clip(self, source, joint, tmp_path):
+        subtree = source.extract_subtree(joint)
+        subtree.write(tmp_path / "subtree.bvh")
+        assert read_bvh_file(tmp_path / "subtree.bvh") == subtree

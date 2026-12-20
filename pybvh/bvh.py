@@ -4872,6 +4872,24 @@ class Bvh:
         kept nodes' world positions equal the source's within float
         precision, not bit for bit: within ``1e-9`` on the bundled clips.
 
+        Under a static root (``CHANNELS 0``), nothing is converted. When the
+        joint's parent is a static root, which does not rotate, the new root
+        keeps its own angles, and its position per frame is its own position
+        plus the static root's offset: its translation when it declares
+        position channels, its offset otherwise. Its offset is its own, its
+        rest-pose position in the source, since the rest pose puts the
+        static root at the origin. The alternative, its offset plus the
+        static root's, which would place its rest pose where the static root
+        stands, is not taken: the two differ when the static root's offset
+        is not zero, and only the first is the file's number. So a tree cut
+        out of a file whose root is static, as Blender's exporter writes
+        one, keeps the file's angles, offsets and translations exactly, the
+        new root's moved by the static root's offset. Its world positions
+        equal the source's within float precision, not bit for bit: forward
+        kinematics sums each node's position from the root, then adds
+        :attr:`root_pos`, so the subtree's sums, which start at the new
+        root, round in another order.
+
         The root as ``joint`` gives a copy of the whole clip, equal to
         the source; a static root keeps ``CHANNELS 0``.
 
@@ -4947,9 +4965,13 @@ class Bvh:
         motion = self._motion_on_skeleton()
         # Selecting the kept columns makes new arrays.
         joint_angles = motion["joint_angles"][:, topology.joint_idx[kept_joints]]
-        joint_angles[:, 0] = rotations.rotmat_to_euler(
-            self._world_rotmats(start), topology.euler_orders[topology.joint_idx[start]]
-        )
+        # A static root does not rotate, so under it the joint's world
+        # rotation is its own, and its own angles stay.
+        under_static_root = self.nodes[start].parent is self.root and self.root.is_static()
+        if not under_static_root:
+            joint_angles[:, 0] = rotations.rotmat_to_euler(
+                self._world_rotmats(start), topology.euler_orders[topology.joint_idx[start]]
+            )
         translation_columns = [
             int(topology.translation_idx[i]) for i in kept[1:] if topology.translation_idx[i] >= 0
         ]

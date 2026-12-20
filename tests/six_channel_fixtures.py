@@ -87,9 +87,11 @@ _BLENDER_STYLE_FRAMES = [
 
 
 def blender_style_text(frame_count: int) -> str:
-    """A file as Blender's exporter writes one: a static root 2 above the
-    origin, and under it the hips, which translate and turn, and a prop,
-    which only rotates; the first *frame_count* frames, of 3."""
+    """A file in the shape of Blender's exporter, a static root above two
+    bones, but not one it writes: the root stands 2 above the origin, and
+    under it the hips, which translate and turn, and a prop, which only
+    rotates; the first *frame_count* frames, of 3. Blender writes its
+    static root at the origin and gives every bone below it six channels."""
     frames = _BLENDER_STYLE_FRAMES[:frame_count]
     motion = f"MOTION\nFrames: {len(frames)}\nFrame Time: 0.1\n"
     return _BLENDER_STYLE_HIERARCHY + motion + "".join(f"{frame}\n" for frame in frames)

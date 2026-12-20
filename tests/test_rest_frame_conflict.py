@@ -242,6 +242,17 @@ class TestTheSettersStayOrderFree:
         assert clip.rest_forward == "+x"
 
 
+def test_drawing_raises_the_conflict():
+    # The camera of a drawing reads the facing.
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    from pybvh import bvhplot
+
+    with pytest.raises(ValueError, match="you stated") as raised:
+        bvhplot.frame(_body("+x"), 0, show=False)
+    _check_message(str(raised.value), "'+x'", "'+y'", PAIRS_FIXES)
+
+
 class TestCorrectingThePairsResolvesTheConflict:
     """The conflict read in the report is resolved by the fix it names,
     correcting lr_mapping: bvh_test1 with '-y' stated, its pairs taken the

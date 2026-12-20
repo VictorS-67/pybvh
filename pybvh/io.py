@@ -117,7 +117,8 @@ def read_bvh_file(
         ``Bvh`` is one hierarchy, and the error gives their count. Also
         if ``body_anchor`` names no joint, an end site, or more than one
         joint (the error of :meth:`Bvh.index`), or if ``rest_up`` or
-        ``rest_forward`` is not a signed axis string.
+        ``rest_forward`` is not a signed axis string, or if both are given
+        along one axis.
 
     Notes
     -----

@@ -419,3 +419,52 @@ class TestAStatedRestUpTravels:
         clip.rest_up = "+z"
         report = derive(clip).orientation_report
         assert (report.rest_up, report.rest_up_source) == ("+z", "set")
+
+
+class TestTwoStatedAxesAlongOneAnother:
+    """Stated rest up and stated rest forward along one axis contradict each
+    other: the second assignment raises, whichever it is, and leaves the
+    clip as it was. Each setter reads only the other stated axis, so the
+    order of two assignments that agree does not matter."""
+
+    @pytest.mark.parametrize(
+        ("first", "second"),
+        [(("rest_up", "+z"), ("rest_forward", "+z")), (("rest_up", "+z"), ("rest_forward", "-z"))]
+        + [(("rest_forward", "+z"), ("rest_up", axis)) for axis in ("+z", "-z")],
+        ids=["up, then forward", "up, then -forward", "forward, then up", "forward, then -up"],
+    )
+    def test_the_second_assignment_raises(self, first, second):
+        clip = hand()
+        setattr(clip, *first)
+        before = clip.orientation_report
+        with pytest.raises(ValueError, match="along one axis") as raised:
+            setattr(clip, *second)
+        message = str(raised.value)
+        assert "rest up" in message and "rest forward" in message
+        assert clip.orientation_report == before
+
+    def test_both_at_load_raise(self):
+        with pytest.raises(ValueError, match="along one axis"):
+            read_bvh_file(
+                BVH_DIR / "synthetic" / "no_lr_pairs.bvh", rest_up="+z", rest_forward="-z"
+            )
+
+    def test_the_order_of_two_assignments_does_not_matter(self):
+        # A rest forward along the hand's computed rest up, +x, is accepted
+        # at assignment: the setter reads only a stated rest up.
+        up_first, forward_first = hand(), hand()
+        up_first.rest_up = "+z"
+        up_first.rest_forward = "+x"
+        forward_first.rest_forward = "+x"
+        forward_first.rest_up = "+z"
+        for clip in (up_first, forward_first):
+            report = clip.orientation_report
+            assert (report.rest_up, report.rest_up_source) == ("+z", "set")
+            assert (report.rest_forward, report.rest_forward_source) == ("+x", "set")
+
+    def test_returning_one_to_pybvh_s_reading_frees_the_axis(self):
+        clip = hand()
+        clip.rest_up = "+z"
+        clip.rest_up = None
+        clip.rest_forward = "+z"
+        assert clip.orientation_report.rest_forward_source == "set"

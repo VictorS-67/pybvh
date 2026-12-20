@@ -430,6 +430,26 @@ def _mapped_axis(axis_map: npt.NDArray[np.float64], axis: str) -> str:
     return carried
 
 
+def _refuse_stated_axes_along(rest_up: str | None, rest_forward: str | None) -> None:
+    """Raise ``ValueError`` when a stated *rest_up* and a stated
+    *rest_forward* lie along one axis, either sign; ``None`` is an axis
+    not stated.
+
+    Each setter of the rest frame calls it with its new value and the other
+    stated axis alone, so the two setters stay order-free: a stated axis
+    that contradicts a computed one is not refused here.
+    """
+    if rest_up is None or rest_forward is None or rest_up[1] != rest_forward[1]:
+        return
+    raise ValueError(
+        f"The stated rest up {rest_up!r} and the stated rest forward "
+        f"{rest_forward!r} lie along one axis: the rest pose cannot face "
+        f"along its own up. State an axis perpendicular to the other, or "
+        f"return one to pybvh's reading with `bvh.rest_up = None` or "
+        f"`bvh.rest_forward = None`."
+    )
+
+
 def _build_rest_pose(bvh: Bvh) -> npt.NDArray[np.float64]:
     """FK of ``bvh``'s skeleton with every angle zero, the root at the origin
     and each translating joint at its offset, the rest pose (ADR 0010).
@@ -2364,7 +2384,11 @@ class Bvh:
         automatic axis and a measured :attr:`rest_forward` follow it, and
         :meth:`reorient_rest_up` turns the rest pose from it. Assign
         ``None`` or ``'auto'`` to return to pybvh's reading, as
-        ``world_up = None`` returns to the guess.
+        ``world_up = None`` returns to the guess. A stated rest up and a
+        stated :attr:`rest_forward` along one axis contradict each other,
+        so the second assignment raises, whichever it is; each setter
+        reads only the other stated axis, so you may state the two in
+        either order.
 
         Setting it, or returning to pybvh's reading, makes a world up
         this clip guessed itself guess again, as setting
@@ -2393,7 +2417,8 @@ class Bvh:
         ValueError
             On assignment, if the value is not a signed axis string
             (``'+x'``, ``'-x'``, ``'+y'``, ``'-y'``, ``'+z'``, ``'-z'``),
-            ``None`` or ``'auto'``.
+            ``None`` or ``'auto'``; or if it lies along a stated
+            :attr:`rest_forward`, either sign.
 
         Examples
         --------
@@ -2411,10 +2436,9 @@ class Bvh:
 
     @rest_up.setter
     def rest_up(self, value: str | None) -> None:
-        if value is None or value == "auto":
-            self._rest_up_setting = None
-        else:
-            self._rest_up_setting = _validate_axis_string(value)
+        stated = None if value is None or value == "auto" else _validate_axis_string(value)
+        _refuse_stated_axes_along(stated, self._rest_forward_setting)
+        self._rest_up_setting = stated
         self._derived.rest_up_changed()
 
     @property
@@ -2485,7 +2509,8 @@ class Bvh:
         ValueError
             On assignment, if the value is not a signed axis string
             (``'+x'``, ``'-x'``, ``'+y'``, ``'-y'``, ``'+z'``, ``'-z'``),
-            ``None`` or ``'auto'``.
+            ``None`` or ``'auto'``; or if it lies along a stated
+            :attr:`rest_up`, either sign.
 
         Examples
         --------
@@ -2505,10 +2530,9 @@ class Bvh:
 
     @rest_forward.setter
     def rest_forward(self, value: str | None) -> None:
-        if value is None or value == "auto":
-            self._rest_forward_setting = None
-        else:
-            self._rest_forward_setting = _validate_axis_string(value)
+        stated = None if value is None or value == "auto" else _validate_axis_string(value)
+        _refuse_stated_axes_along(self._rest_up_setting, stated)
+        self._rest_forward_setting = stated
         self._derived.rest_forward_changed()
 
     def _carry_rest_frame(self, rest_map: npt.NDArray[np.float64]) -> None:

@@ -316,13 +316,28 @@ def _three_channel_table() -> list[dict]:
 
 SKELETONS = {"two_translating": _two_translating_table, "three_channel": _three_channel_table}
 
+
+def _with_an_lr_pair(clip: Bvh) -> Bvh:
+    """*clip*'s skeleton with an arm on each side of the spine, built
+    without motion: reorient_rest_forward refuses a clip with no L/R pair
+    (#234), so it is tried on this one."""
+    table = clip.to_node_table()
+    spine = [row["name"] for row in table].index("Spine")
+    for name, side in (("LeftArm", 1), ("RightArm", -1)):
+        table.append(
+            {"name": name, "parent": spine, "offset": [2 * side, 0, 0], "rot_channels": "ZYX"}
+        )
+        table.append({"parent": len(table) - 1, "offset": [side, 0, 0]})
+    return Bvh(nodes=nodes_from_table(table), world_up="+y")
+
+
 MOTION_FREE_EDITS = {
     "retarget": lambda clip: clip.retarget(clip.scale(2)),
     "scale": lambda clip: clip.scale(2),
     "rotate_vertical": lambda clip: clip.rotate_vertical(90),
     "reorient_world_up": lambda clip: clip.reorient_world_up("+z"),
     "reorient_rest_up": lambda clip: clip.reorient_rest_up("+z"),
-    "reorient_rest_forward": lambda clip: clip.reorient_rest_forward("+x"),
+    "reorient_rest_forward": lambda clip: _with_an_lr_pair(clip).reorient_rest_forward("+x"),
     "change_euler_order": lambda clip: clip.change_euler_order("XYZ", joint="Spine"),
     "copy_nodes": lambda clip: clip.copy(nodes=clip.to_node_table()),
 }

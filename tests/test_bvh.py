@@ -5171,6 +5171,26 @@ class TestExtractJointsStress:
 
         assert offset_lines(tmp_path / "result.bvh") == offset_lines(tmp_path / "source.bvh")
 
+    def test_a_removed_ancestor_sums_its_offset_into_the_kept_joint_sign_included(self):
+        # Hips -> Spine (removed) -> Chest: Chest takes Spine's offset plus
+        # its own, and -0.0 + -0.0 is -0.0.
+        table = [
+            {"name": "Hips", "parent": None, "offset": [0, 0, 0], "pos_channels": "XYZ"},
+            {"name": "Spine", "parent": 0, "offset": [1.0, -0.0, 2.0]},
+            {"name": "Chest", "parent": 1, "offset": [3.0, -0.0, -0.0]},
+            {"parent": 2, "offset": [0, 1, 0]},
+        ]
+        for row in table[:3]:
+            row["rot_channels"] = "ZYX"
+        clip = Bvh(
+            nodes=nodes_from_table(table),
+            root_pos=np.zeros((2, 3)),
+            joint_angles=np.zeros((2, 3, 3)),
+        )
+        chest = clip.extract_joints(["Hips", "Chest"]).nodes[1]
+        np.testing.assert_array_equal(chest.offset, [4.0, 0.0, 2.0])
+        np.testing.assert_array_equal(np.signbit(chest.offset), [False, True, False])
+
     def test_extract_single_chain(self, bvh_example):
         """Keep root + Spine + Spine1 + Spine2 chain only."""
         keep = ["Hips", "Spine", "Spine1", "Spine2"]

@@ -112,14 +112,6 @@ def clip(tmp_path):
 class TestRefusals:
     """The operations and setters that would move or turn the static root."""
 
-    def test_translate_root(self, clip):
-        with pytest.raises(ValueError, match=_STATIC):
-            clip.translate_root([1, 0, 0])
-
-    def test_add_position_noise(self, clip):
-        with pytest.raises(ValueError, match=_STATIC):
-            clip.add_position_noise(1.0, rng=np.random.default_rng(0))
-
     def test_rotate_vertical(self, clip):
         with pytest.raises(ValueError, match=_STATIC):
             clip.rotate_vertical(np.pi / 2)

@@ -1,0 +1,158 @@
+"""The operations that move the root act on the trees below a static root (#206).
+
+A static root (``CHANNELS 0``) acts as a root that does not move: each
+operation gives each child of the static root what it gives a root that
+moves, and the static root stays at its offset with no rotation. The seam is
+the public operations, as ``Bvh`` methods and ``transforms`` functions, on
+clips read from files. The tests read what a caller sees:
+``node_positions()``, the motion arrays, and the file written. The oracle of
+a moving operation is ``extract_subtree`` of each tree's top joint, a clip
+whose root moves, on which the same call gives what the tree must get.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+from six_channel_fixtures import blender_style_text
+
+from pybvh import read_bvh_file, transforms
+
+CORPUS = Path(__file__).resolve().parent.parent / "bvh_data" / "synthetic"
+
+# The children of the static root __0 in ik_targets_static_root, each with the
+# positions in the clip's ``nodes`` of the nodes of its tree: the two foot
+# targets with their end sites, then the hips and the figure below them.
+TOP_JOINTS = {
+    "LeftFootIK": range(1, 3),
+    "RightFootIK": range(3, 5),
+    "Hips": range(5, 32),
+}
+
+
+def _in_place(operation, *args, seeded=False):
+    """A call of the ``transforms`` function *operation* with
+    ``inplace=True``, which gives back the clip it changed; with *seeded*, a
+    fresh generator of seed 7 on each call."""
+
+    def move(clip):
+        kwargs = {"rng": np.random.default_rng(7)} if seeded else {}
+        assert operation(clip, *args, inplace=True, **kwargs) is None
+        return clip
+
+    return move
+
+
+# Each operation that moves the scene, as one call on a clip. The random
+# operation and the noise take a fresh generator of the same seed on each
+# call, so the full clip and the cut tree draw the same values.
+MOVES = {
+    "translate_root": lambda b: b.translate_root([12.5, -3.0, 40.0]),
+    "random_translate_root": lambda b: b.random_translate_root(rng=np.random.default_rng(7)),
+    "add_position_noise": lambda b: b.add_position_noise(2.0, rng=np.random.default_rng(7)),
+    "transforms.translate_root, in place": _in_place(transforms.translate_root, [12.5, -3.0, 40.0]),
+    "transforms.random_translate_root": lambda b: transforms.random_translate_root(
+        b, rng=np.random.default_rng(7)
+    ),
+    "transforms.add_position_noise, in place": _in_place(
+        transforms.add_position_noise, 2.0, seeded=True
+    ),
+}
+
+
+def _ik_targets():
+    return read_bvh_file(CORPUS / "ik_targets_static_root.bvh")
+
+
+def _away_from_the_origin():
+    """``ik_targets_static_root`` with its static root at 5 2 -3, which
+    moves the whole scene with it."""
+    clip = _ik_targets()
+    table = clip.to_node_table()
+    table[0]["offset"] = [5.0, 2.0, -3.0]
+    return clip.copy(nodes=table)
+
+
+# Each clip with a static root, and its static root's offset as the file
+# writes it.
+CLIPS = {
+    "ik_targets_static_root": (_ik_targets, "0.000000 0.000000 0.000000"),
+    "static root at 5 2 -3": (_away_from_the_origin, "5.000000 2.000000 -3.000000"),
+}
+
+
+@pytest.fixture(params=CLIPS.values(), ids=list(CLIPS))
+def static_clip(request):
+    """A clip with a static root, and its offset as the file writes it."""
+    read, offset_line = request.param
+    return read(), offset_line
+
+
+@pytest.mark.parametrize("move", list(MOVES.values()), ids=list(MOVES))
+@pytest.mark.parametrize(("joint", "kept"), TOP_JOINTS.items(), ids=list(TOP_JOINTS))
+def test_each_tree_moves_as_the_same_call_moves_it_cut_from_the_clip(
+    static_clip, move, joint, kept
+):
+    # The cut sums forward kinematics from its own root, so its sums round
+    # in another order, within float precision.
+    source, _ = static_clip
+    np.testing.assert_allclose(
+        move(source.copy()).node_positions()[:, list(kept)],
+        move(source.extract_subtree(joint)).node_positions(),
+        rtol=0,
+        atol=1e-12,
+    )
+
+
+@pytest.mark.parametrize("move", list(MOVES.values()), ids=list(MOVES))
+def test_the_static_root_stays_at_its_offset_with_no_rotation(static_clip, move):
+    source, _ = static_clip
+    moved = move(source.copy())
+    assert moved.root.is_static()
+    np.testing.assert_array_equal(moved.root.offset, source.root.offset)
+    np.testing.assert_array_equal(moved.root_pos, source.root_pos)
+    np.testing.assert_array_equal(moved.joint_angles[:, 0], np.zeros((source.frame_count, 3)))
+
+
+@pytest.mark.parametrize("move", list(MOVES.values()), ids=list(MOVES))
+def test_the_static_root_is_written_back_at_its_offset_with_no_channel(static_clip, move, tmp_path):
+    source, offset_line = static_clip
+    move(source.copy()).write(tmp_path / "moved.bvh")
+    lines = [line.strip() for line in (tmp_path / "moved.bvh").read_text().splitlines()]
+    assert lines[1:5] == ["ROOT __0", "{", f"OFFSET {offset_line}", "CHANNELS 0"]
+
+
+def test_no_noise_draws_nothing_and_moves_nothing():
+    source = _ik_targets()
+    rng = np.random.default_rng(7)
+    assert source.add_position_noise(0.0, rng=rng) == source
+    assert rng.random() == np.random.default_rng(7).random()
+
+
+class TestAChildThatCannotMove:
+    """In ``blender_style_text``, the prop below the static root declares
+    rotation channels only: it cannot move with the hips."""
+
+    @pytest.fixture
+    def clip(self, tmp_path):
+        path = tmp_path / "blender_style.bvh"
+        path.write_text(blender_style_text(3))
+        return read_bvh_file(path)
+
+    @pytest.mark.parametrize("move", list(MOVES.values()), ids=list(MOVES))
+    def test_each_operation_names_it_and_leaves_the_clip_unchanged(self, clip, move):
+        before = clip.copy()
+        with pytest.raises(ValueError, match="'Prop' declares no position channels"):
+            move(clip)
+        assert clip == before
+
+    def test_the_message(self, clip):
+        with pytest.raises(ValueError) as raised:
+            clip.translate_root([1.0, 0.0, 0.0])
+        assert str(raised.value) == (
+            "translate_root acts on each child of the static root '__0' (CHANNELS 0) as on "
+            "a root that moves, but 'Prop' declares no position channels, so it cannot move "
+            "with the others."
+        )

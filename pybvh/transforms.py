@@ -16,6 +16,7 @@ convention in :mod:`~pybvh.rotations`.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, overload
 
 import numpy as np
@@ -33,6 +34,97 @@ from .tools import (
 
 if TYPE_CHECKING:
     from .bvh import Bvh
+
+
+# =========================================================================
+# The scene's top joints
+# =========================================================================
+
+
+@dataclass(frozen=True)
+class _SceneTops:
+    """The top joints of a clip's scene: the joints that the operations
+    which move or turn the root move or turn.
+
+    On a clip whose root moves, the root alone. On a static root
+    (``CHANNELS 0``), each child of the root in :attr:`Bvh.nodes` order,
+    each a joint with position channels: the static root acts as a root
+    that does not move, and stays at its offset with no rotation. Built by
+    :func:`_scene_tops`, which raises for a child that cannot move.
+
+    Attributes
+    ----------
+    angle_columns : ndarray of int, shape (K,)
+        Each top joint's column of ``joint_angles``.
+    translation_columns : ndarray of int, shape (K,), or None
+        On a static root, each top joint's column of
+        ``joint_translations``; ``None`` on a root that moves, whose
+        position is ``root_pos``.
+    static_offset : ndarray, shape (3,), or None
+        On a static root, its offset; ``None`` on a root that moves.
+    """
+
+    angle_columns: npt.NDArray[np.intp]
+    translation_columns: npt.NDArray[np.intp] | None
+    static_offset: npt.NDArray[np.float64] | None
+
+    def positions(self, bvh: Bvh) -> npt.NDArray[np.float64]:
+        """The top joints' world positions in *bvh*, shape ``(F, K, 3)``: a
+        new array.
+
+        On a root that moves, ``root_pos``; on a static root, each child's
+        translation plus the static root's offset.
+        """
+        motion = bvh._motion_on_skeleton()
+        if self.translation_columns is None:
+            return motion["root_pos"][:, None, :].copy()
+        assert self.static_offset is not None  # set with translation_columns
+        return motion["joint_translations"][:, self.translation_columns] + self.static_offset
+
+    def motion_at(
+        self, bvh: Bvh, positions: npt.NDArray[np.float64]
+    ) -> dict[str, npt.NDArray[np.float64]]:
+        """The motion arrays that put the top joints of *bvh* at the world
+        *positions*, shape ``(F, K, 3)``, as keywords of ``_set_motion``.
+
+        On a root that moves, ``root_pos``. On a static root,
+        ``joint_translations``, each child's column taking its position
+        less the static root's offset; the static root's ``root_pos`` and
+        the other columns stay.
+        """
+        if self.translation_columns is None:
+            return {"root_pos": positions[:, 0]}
+        assert self.static_offset is not None  # set with translation_columns
+        translations = bvh._motion_on_skeleton()["joint_translations"].copy()
+        translations[:, self.translation_columns] = positions - self.static_offset
+        return {"joint_translations": translations}
+
+
+def _scene_tops(bvh: Bvh, operation: str) -> _SceneTops:
+    """The top joints of *bvh*'s scene (see :class:`_SceneTops`).
+
+    Raises ``ValueError``, naming it, for a child of a static root that
+    declares no position channels (a joint that declares rotation channels
+    only, or an end site): it cannot move with the scene. *operation* is
+    the caller's name, for the message. The callers read it before they
+    change anything, so an ``inplace=True`` call that raises leaves the clip
+    unchanged.
+    """
+    topology = bvh.fk_topology
+    if not bvh.root.is_static():
+        return _SceneTops(topology.joint_idx[[0]], None, None)
+    position = {id(node): i for i, node in enumerate(bvh.nodes)}
+    children = [position[id(child)] for child in bvh.root.children]
+    for i in children:
+        if topology.translation_idx[i] < 0:
+            raise ValueError(
+                f"{operation} acts on each child of the static root {bvh.root.name!r} "
+                f"(CHANNELS 0) as on a root that moves, but {bvh.nodes[i].name!r} declares "
+                f"no position channels, so it cannot move with the others."
+            )
+    return _SceneTops(
+        topology.joint_idx[children], topology.translation_idx[children], bvh.root.offset.copy()
+    )
 
 
 # =========================================================================
@@ -60,6 +152,12 @@ def translate_root(
 ) -> Bvh | None:
     """Shift the root position by a constant 3-D offset.
 
+    On a static root (``CHANNELS 0``), every tree below the root moves
+    instead: the offset is added to each child's translation (its column of
+    ``joint_translations``) in every frame, as it is added to the
+    ``root_pos`` of a root that moves. The static root stays at its offset
+    with no rotation.
+
     Parameters
     ----------
     bvh : Bvh
@@ -77,15 +175,18 @@ def translate_root(
     ------
     ValueError
         If ``offset`` is not of shape ``(3,)``, or if the root is static
-        (``CHANNELS 0``): it stays at its offset.
+        and a child of it declares no position channels (a joint that
+        declares rotation channels only, or an end site): that child cannot
+        move with the others. The error names it, and an ``inplace=True``
+        call leaves *bvh* unchanged.
     """
-    bvh._refuse_static_root("translate_root moves the root")
+    tops = _scene_tops(bvh, "translate_root")
     off = np.asarray(offset, dtype=np.float64)
     if off.shape != (3,):
         raise ValueError(f"offset must have shape (3,), got {off.shape}")
 
     target = bvh if inplace else bvh.copy()
-    target._set_motion(root_pos=target.root_pos + off)  # broadcast (F,3)+(3,)
+    target._set_motion(**tops.motion_at(target, tops.positions(target) + off))  # (F,K,3)+(3,)
     if inplace:
         return None
     return target
@@ -97,6 +198,10 @@ def random_translate_root(
     rng: np.random.Generator | None = None,
 ) -> Bvh:
     """Translate root by a random offset sampled uniformly per axis.
+
+    Draws one offset and applies it with :func:`translate_root`, so on a
+    static root (``CHANNELS 0``) it moves every tree below the root by that
+    offset, and raises as :func:`translate_root` raises.
 
     Parameters
     ----------
@@ -230,14 +335,22 @@ def add_position_noise(
 ) -> Bvh | None:
     """Add zero-mean Gaussian noise to the root translation.
 
+    On a static root (``CHANNELS 0``), every tree below the root moves
+    instead: one noise array of shape ``(F, 3)`` is drawn, as for a root
+    that moves, and added to each child's translation (its column of
+    ``joint_translations``). Each frame thus has one noise vector, the same
+    for every child, so the trees keep their places relative to each other.
+    The static root stays at its offset with no rotation.
+
     Parameters
     ----------
     bvh : Bvh
         Input motion.
     sigma : float
-        Standard deviation of the noise added to ``root_pos``, in the
-        skeleton's length unit — the same unit as the bone offsets, so
-        it scales with the file rather than being absolute. There is no
+        Standard deviation of the noise added to ``root_pos`` (on a static
+        root, to each child's translation), in the skeleton's length unit —
+        the same unit as the bone offsets, so it scales with the file
+        rather than being absolute. There is no
         ``degrees=`` here because this is a length, not an angle.
         ``0`` is a no-op and draws nothing from ``rng``.
     rng : numpy.random.Generator or None
@@ -252,14 +365,17 @@ def add_position_noise(
     Raises
     ------
     ValueError
-        If ``sigma`` is negative, or if the root is static
-        (``CHANNELS 0``): it stays at its offset.
+        If ``sigma`` is negative, or if the root is static and a child of
+        it declares no position channels (a joint that declares rotation
+        channels only, or an end site): that child cannot move with the
+        others. The error names it, and an ``inplace=True`` call leaves
+        *bvh* unchanged.
 
     See Also
     --------
     add_rotation_noise : The joint-angle counterpart.
     """
-    bvh._refuse_static_root("add_position_noise moves the root")
+    tops = _scene_tops(bvh, "add_position_noise")
     if sigma < 0:
         raise ValueError(f"sigma must be >= 0, got {sigma}")
     if rng is None:
@@ -267,7 +383,10 @@ def add_position_noise(
 
     target = bvh if inplace else bvh.copy()
     if sigma > 0:
-        target._set_motion(root_pos=target.root_pos + rng.normal(0.0, sigma, target.root_pos.shape))
+        positions = tops.positions(target)
+        # One noise vector per frame, the same for every top joint.
+        noise = rng.normal(0.0, sigma, (len(positions), 3))
+        target._set_motion(**tops.motion_at(target, positions + noise[:, None, :]))
     if inplace:
         return None
     return target

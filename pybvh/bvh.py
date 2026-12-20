@@ -2402,9 +2402,16 @@ class Bvh:
         clip this one was derived from, stay.
 
         A stated rest up is one of your settings, as a set
-        :attr:`world_up` is (ADR 0003). The BVH format has no field for
-        it, so writing a file loses it: state it again after reading the
-        file back.
+        :attr:`world_up` is (ADR 0003). Every clip derived from this one
+        keeps it (a copy, a slice, ``a + b`` from ``a``, :meth:`resample`,
+        :meth:`scale`, a pickle, :meth:`extract_joints`,
+        ``copy(nodes=)``). An edit that turns or reflects the rest pose
+        (:meth:`reorient_world_up`, :meth:`mirror`,
+        :meth:`reorient_rest_up`, :meth:`reorient_rest_forward`) maps it
+        with the offsets, and it stays stated. :meth:`retarget` gives its
+        result the stated axes of ``new_skeleton``, or none. The BVH
+        format has no field for it, so writing a file loses it: state it
+        again after reading the file back.
 
         Returns
         -------
@@ -2496,9 +2503,16 @@ class Bvh:
         :meth:`mirror` and the per-frame facing read them too.
 
         A stated rest forward is one of your settings, as a set
-        :attr:`world_up` is (ADR 0003). The BVH format has no field for
-        it, so writing a file loses it: state it again after reading the
-        file back.
+        :attr:`world_up` is (ADR 0003). Every clip derived from this one
+        keeps it (a copy, a slice, ``a + b`` from ``a``, :meth:`resample`,
+        :meth:`scale`, a pickle, :meth:`extract_joints`,
+        ``copy(nodes=)``). An edit that turns or reflects the rest pose
+        (:meth:`reorient_world_up`, :meth:`mirror`,
+        :meth:`reorient_rest_up`, :meth:`reorient_rest_forward`) maps it
+        with the offsets, and it stays stated. :meth:`retarget` gives its
+        result the stated axes of ``new_skeleton``, or none. The BVH
+        format has no field for it, so writing a file loses it: state it
+        again after reading the file back.
 
         Returns
         -------
@@ -2553,10 +2567,21 @@ class Bvh:
         the new value of the other; and the user's statement of rest up
         guesses world up again, which an edit of the rest pose does not.
         """
-        if self._rest_up_setting is not None:
-            self._rest_up_setting = _mapped_axis(rest_map, self._rest_up_setting)
-        if self._rest_forward_setting is not None:
-            self._rest_forward_setting = _mapped_axis(rest_map, self._rest_forward_setting)
+        up, forward = self._rest_up_setting, self._rest_forward_setting
+        self._restate_rest_frame(
+            None if up is None else _mapped_axis(rest_map, up),
+            None if forward is None else _mapped_axis(rest_map, forward),
+        )
+
+    def _restate_rest_frame(self, rest_up: str | None, rest_forward: str | None) -> None:
+        """Write the stated rest up and rest forward that an edit of the
+        rest pose gives the clip, ``None`` for pybvh's reading.
+
+        Not through the setters, for the reasons :meth:`_carry_rest_frame`
+        gives: the edit keeps world up, guessed or set.
+        """
+        self._rest_up_setting = rest_up
+        self._rest_forward_setting = rest_forward
         self._derived.rest_frame_carried()
 
     def _rest_left_of(self, mapping: dict[str, str] | None) -> str | None:
@@ -3975,7 +4000,11 @@ class Bvh:
         None or Bvh
             The result keeps this clip's world up, set or guessed: a new
             skeleton does not change which way is up, so it is not guessed
-            again from the new offsets (see :attr:`world_up`).
+            again from the new offsets (see :attr:`world_up`). Its rest
+            pose is ``new_skeleton``'s, so it takes ``new_skeleton``'s
+            stated :attr:`rest_up` and :attr:`rest_forward`, or none: this
+            clip's statements describe a rest pose the result no longer
+            has.
         """
         try:
             new_skel_nodes = new_skeleton.nodes
@@ -4002,6 +4031,11 @@ class Bvh:
 
         target = self if inplace else self.copy()
         target._replace_offsets(offsets, translations=translations)
+        # The result's rest pose is new_skeleton's, so its stated axes are
+        # new_skeleton's: this clip's describe a rest pose it no longer has.
+        target._restate_rest_frame(
+            new_skeleton._rest_up_setting, new_skeleton._rest_forward_setting
+        )
         if inplace:
             return None
         return target

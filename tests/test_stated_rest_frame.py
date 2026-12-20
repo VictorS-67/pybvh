@@ -631,3 +631,224 @@ class TestHeadingAndFacingOnAStatedForward:
         assert facing.valid.all()
         assert forward == ["+x", "+y", "+x"]
         assert left == ["+y", "-x", "+y"]
+
+
+WORLD_UP_CALLS = {
+    "function": lambda clip, target: transforms.reorient_world_up(clip, target),
+    "function, in place": lambda clip, target: transforms.reorient_world_up(
+        clip, target, inplace=True
+    ),
+    "method": lambda clip, target: clip.reorient_world_up(target),
+    "method, in place": lambda clip, target: clip.reorient_world_up(target, inplace=True),
+}
+
+
+class TestReorientWorldUpCarriesTheStatedAxes:
+    """reorient_world_up turns the offsets with the world, so both stated
+    axes turn with them and stay stated (#237)."""
+
+    # The stated hand's world up is +z, guessed from its stated rest up.
+    # Turning it to +x is the quarter turn about +y, which sends +z to +x and
+    # +x to -z, so Index1's offset (4, 0, 1.5) becomes (1.5, 0, -4).
+
+    @pytest.mark.parametrize("call", WORLD_UP_CALLS.values(), ids=WORLD_UP_CALLS)
+    def test_both_turn_and_stay_stated(self, call):
+        clip = _stated_hand()
+        assert clip.world_up == "+z"
+        turned = _turned(call, clip, "+x")
+        np.testing.assert_allclose(turned.nodes[1].offset, [1.5, 0, -4], atol=1e-12)
+        report = turned.orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+x", "set")
+        assert (report.rest_forward, report.rest_forward_source) == ("-z", "set")
+
+    @pytest.mark.parametrize("call", WORLD_UP_CALLS.values(), ids=WORLD_UP_CALLS)
+    def test_a_stated_forward_alone_turns(self, call):
+        # Turning world up +x to +z is the quarter turn about -y, which sends
+        # +x to +z and +z to -x: the hand's rest up, read again from the
+        # turned offsets, is +z, and the stated forward +z becomes -x.
+        clip = hand()
+        clip.rest_forward = "+z"
+        assert clip.world_up == "+x"  # guessed from the rest up it reads
+        turned = _turned(call, clip, "+z")
+        report = turned.orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+z", "largest_spread")
+        assert (report.rest_forward, report.rest_forward_source) == ("-x", "set")
+
+    def test_the_source_keeps_its_stated_axes(self):
+        clip = _stated_hand()
+        clip.reorient_world_up("+x")
+        assert (clip.rest_up, clip.rest_forward) == ("+z", "+x")
+
+    def test_a_refused_edit_in_place_leaves_them_as_they_were(self):
+        # The setters permit root_pos and joint_angles to disagree on frame
+        # count between two assignments; an edit in place refuses such a clip.
+        clip = _stated_hand()
+        clip.joint_angles = clip.joint_angles[:-1]
+        with pytest.raises(ValueError, match="disagree on frame count"):
+            clip.reorient_world_up("+x", inplace=True)
+        clip.root_pos = clip.root_pos[:-1]
+        assert (clip.rest_up, clip.rest_forward) == ("+z", "+x")
+
+
+def _mirrored(call, clip, **kwargs):
+    """The clip *call* mirrors, or *clip* itself when it mirrors in place."""
+    result = call(clip, **kwargs)
+    return clip if result is None else result
+
+
+MIRROR_CALLS = {
+    "function": lambda clip, **kw: transforms.mirror(clip, **kw),
+    "function, in place": lambda clip, **kw: transforms.mirror(clip, inplace=True, **kw),
+    "method": lambda clip, **kw: clip.mirror(**kw),
+    "method, in place": lambda clip, **kw: clip.mirror(inplace=True, **kw),
+}
+
+
+def _stated_body():
+    """bvh_test1.bvh with its rest frame stated as its pairs measure it: rest
+    up +z from the head, rest left -x, so rest forward -x × +z = +y."""
+    clip = read_bvh_file(BVH_DIR / "bvh_test1.bvh")
+    clip.rest_up = "+z"
+    clip.rest_forward = "+y"
+    return clip
+
+
+@pytest.mark.parametrize("call", MIRROR_CALLS.values(), ids=MIRROR_CALLS)
+class TestMirrorCarriesTheStatedAxes:
+    """mirror reflects the offsets along its lateral axis, so a stated axis
+    along it is reversed and one across it is kept; both stay stated, and
+    stay what the pairs of the mirrored clip measure (#237)."""
+
+    @staticmethod
+    def _assert_stated(clip, up, forward):
+        report = clip.orientation_report
+        assert (report.rest_up, report.rest_up_source) == (up, "set")
+        assert (report.rest_forward, report.rest_forward_source) == (forward, "set")
+        # Returned to pybvh's reading, the mirrored rest pose gives the same.
+        clip.rest_up = None
+        clip.rest_forward = None
+        assert (clip.rest_up, clip.rest_forward) == (up, forward)
+
+    def test_the_automatic_axis_keeps_both(self, call):
+        # The automatic axis is rest left, x, across both stated axes.
+        self._assert_stated(_mirrored(call, _stated_body()), "+z", "+y")
+
+    def test_a_lateral_axis_along_the_stated_forward_reverses_it(self, call):
+        self._assert_stated(_mirrored(call, _stated_body(), lateral="y"), "+z", "-y")
+
+    def test_a_lateral_axis_along_the_stated_up_reverses_it(self, call):
+        self._assert_stated(_mirrored(call, _stated_body(), lateral="-z"), "-z", "+y")
+
+
+class TestMirrorLeavesTheSourceAndARefusedEdit:
+    def test_the_source_keeps_its_stated_axes(self):
+        clip = _stated_body()
+        clip.mirror(lateral="y")
+        assert (clip.rest_up, clip.rest_forward) == ("+z", "+y")
+
+    def test_a_refused_edit_in_place_leaves_them_as_they_were(self):
+        # The setters permit root_pos and joint_angles to disagree on frame
+        # count between two assignments; an edit in place refuses such a clip.
+        clip = _stated_body()
+        clip.joint_angles = clip.joint_angles[:-1]
+        with pytest.raises(ValueError, match="disagree on frame count"):
+            clip.mirror(lateral="y", inplace=True)
+        clip.root_pos = clip.root_pos[:-1]
+        assert (clip.rest_up, clip.rest_forward) == ("+z", "+y")
+
+
+def _scaled_in_place(clip):
+    clip.scale(2.0, inplace=True)
+    return clip
+
+
+def _renamed_through_copy_nodes(clip):
+    table = clip.to_node_table()
+    table[clip.node_index["Index1"]]["name"] = "IndexBase"
+    return clip.copy(nodes=table)
+
+
+class TestTheStatedAxesTravel:
+    """Both stated axes are the user's settings (ADR 0003): every clip pybvh
+    derives keeps them, stated, as it keeps a set world up, and so does a
+    resize by a positive factor, which turns no axis (#237). Prior art for
+    rest up alone: TestAStatedRestUpTravels."""
+
+    DERIVED = {
+        "copy": lambda clip: clip.copy(),
+        "slice": lambda clip: clip[1:],
+        "concatenation": lambda clip: clip + clip[1:],
+        "resample": lambda clip: clip.resample(60),
+        "scale": lambda clip: clip.scale(2.0),
+        "scale, in place": _scaled_in_place,
+        "rotate_vertical": lambda clip: transforms.rotate_vertical(clip, 90, degrees=True),
+        "translate_root": lambda clip: transforms.translate_root(clip, [1.0, 2.0, 3.0]),
+        "pickle": lambda clip: pickle.loads(pickle.dumps(clip)),
+        "extract_joints": lambda clip: clip.extract_joints(["Wrist", "Index1", "Middle1"]),
+        "copy(nodes=)": _renamed_through_copy_nodes,
+    }
+
+    @pytest.mark.parametrize("derive", DERIVED.values(), ids=DERIVED)
+    def test_the_derived_clip_keeps_both(self, derive):
+        report = derive(_stated_hand()).orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+z", "set")
+        assert (report.rest_forward, report.rest_forward_source) == ("+x", "set")
+
+    def test_a_concatenation_keeps_those_of_its_first_clip(self):
+        first, second = _stated_hand(), hand()
+        second.rest_up = "-z"
+        second.rest_forward = "-x"
+        report = (first + second).orientation_report
+        assert (report.rest_up, report.rest_forward) == ("+z", "+x")
+
+
+RETARGET_CALLS = {
+    "copy": lambda clip, skeleton: clip.retarget(skeleton),
+    "in place": lambda clip, skeleton: clip.retarget(skeleton, inplace=True),
+}
+
+
+@pytest.mark.parametrize("call", RETARGET_CALLS.values(), ids=RETARGET_CALLS)
+class TestRetargetTakesTheStatedAxesOfNewSkeleton:
+    """retarget gives its result new_skeleton's rest pose, so it gives it
+    new_skeleton's stated axes, or none: the source's statements describe a
+    rest pose the result no longer has (#237)."""
+
+    @staticmethod
+    def _retargeted(call, clip, skeleton):
+        result = call(clip, skeleton)
+        return clip if result is None else result
+
+    def test_a_new_skeleton_with_none_gives_pybvh_s_reading(self, call):
+        result = self._retargeted(call, _stated_hand(), hand())
+        report = result.orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+x", "largest_spread")
+        assert (report.rest_forward, report.rest_forward_source) == ("+y", "default")
+
+    def test_a_new_skeleton_with_stated_axes_gives_them(self, call):
+        skeleton = hand()
+        skeleton.rest_up = "-z"
+        skeleton.rest_forward = "-x"
+        for clip in (hand(), _stated_hand()):
+            report = self._retargeted(call, clip, skeleton).orientation_report
+            assert (report.rest_up, report.rest_up_source) == ("-z", "set")
+            assert (report.rest_forward, report.rest_forward_source) == ("-x", "set")
+
+    def test_world_up_stays(self, call):
+        # The stated hand guessed world up +z from its stated rest up; the
+        # result keeps it, though new_skeleton's rest up, read again, is +x.
+        clip = _stated_hand()
+        assert clip.world_up == "+z"
+        report = self._retargeted(call, clip, hand()).orientation_report
+        assert (report.world_up, report.world_up_source) == ("+z", "rest_up")
+        assert report.rest_up == "+x"
+
+
+def test_writing_a_file_loses_both_stated_axes(tmp_path):
+    # The BVH format has no field for them: the clip read back gives
+    # pybvh's reading of the hand, rest up +x and the default +y.
+    path = tmp_path / "hand.bvh"
+    _stated_hand().write(path)
+    report = read_bvh_file(path).orientation_report
+    assert (report.rest_up, report.rest_up_source) == ("+x", "largest_spread")
+    assert (report.rest_forward, report.rest_forward_source) == ("+y", "default")

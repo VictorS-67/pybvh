@@ -323,6 +323,13 @@ ENTRIES = [
         True,
         lambda bvh, s: bvh.extract_joints(_with_root(bvh, s)).node_positions(),
     ),
+    Entry(
+        "Bvh.extract_subtree",
+        "joint",
+        "joint",
+        False,
+        lambda bvh, s: bvh.extract_subtree(s).node_positions(),
+    ),
     # A clip on the nodes of ``bvh``, which it shares (they are frozen), so
     # that a node of ``bvh`` is one of its nodes too.
     Entry(

@@ -2860,6 +2860,7 @@ class Bvh:
         The rotations of the chain from the root to the joint, composed
         parent first as forward kinematics composes them; on the root, its
         own rotation. A static root's order ``''`` reads as the identity.
+        A clip without motion gives no frame.
         """
         topology = self.fk_topology
         chain = []
@@ -2868,7 +2869,7 @@ class Bvh:
             chain.append(int(topology.joint_idx[node]))
             node = int(topology.parent_idx[node])
         chain.reverse()  # root first
-        joint_angles = self._motion()["joint_angles"][frames][:, chain]
+        joint_angles = self._motion_on_skeleton()["joint_angles"][frames][:, chain]
         local = rotations.euler_to_rotmat(joint_angles, [topology.euler_orders[j] for j in chain])
         world = local[:, 0]
         for k in range(1, len(chain)):
@@ -4833,6 +4834,133 @@ class Bvh:
             },
             new_nodes,
             {position[key]: row for key, row in row_of.items()},
+        )
+
+    def extract_subtree(self, joint: NodeSelector, keep_ancestors: bool = False) -> Bvh:
+        """Extract one joint and every node below it into a new Bvh.
+
+        The joint becomes the root of the result, and no ancestor of it
+        is kept. Its nodes are the joint and its descendants, in the
+        source's order. Every kept node stays where it was: in every
+        frame, its world position (:meth:`node_positions`) is the
+        source's, and in the rest pose placed at the new root's offset
+        (:meth:`rest_pose_positions`), its position is the source's.
+
+        The new root declares 6 channels, its position in ``X Y Z``,
+        then its rotation channels in its own Euler order. Its position
+        per frame is the joint's world position in the source, and its
+        offset is the joint's rest-pose position in the source: its own
+        offset summed with those of its ancestors below the root, which
+        the rest pose puts at the origin. Its angles are the joint's
+        world rotation, the rotations of its removed ancestors and its
+        own composed as forward kinematics composes them, written in its
+        Euler order frame by frame. They take the branch that
+        :func:`~pybvh.rotations.rotmat_to_euler` gives, the middle angle
+        in ``[-π/2, π/2]`` and the outer angles in ``[-π, π]``, as
+        :meth:`change_euler_order` and :meth:`rotate_vertical` write
+        angles. The alternative, angles unwrapped across frames to follow
+        the motion, is not taken: the two differ where an outer angle
+        crosses ±π, where this branch jumps by 2π, and where the middle
+        angle crosses ±π/2, where it flips to the other decomposition of
+        the same rotation. Every other kept joint keeps its angles and its
+        joint translations; the joint's own translation, when it
+        translates, is part of its world position, so it goes into
+        :attr:`root_pos`.
+
+        The conversion from a rotation matrix to Euler angles rounds, and
+        forward kinematics turns the angles back into a matrix, so the
+        kept nodes' world positions equal the source's within float
+        precision, not bit for bit: within ``1e-9`` on the bundled clips.
+
+        The root as ``joint`` gives a copy of the whole clip, equal to
+        the source; a static root keeps ``CHANNELS 0``.
+
+        The result carries what :meth:`extract_joints` carries:
+        ``source_path``, a manual ``world_up`` override, a user-set
+        ``lr_mapping`` (filtered to pairs whose joints are both kept) and
+        a set :attr:`body_anchor` whose joint is kept; a set anchor whose
+        joint is removed is dropped, and the result uses the rule. A
+        guessed world up is inherited, not guessed again from the kept
+        joints (see :attr:`world_up`), since every kept node stays at its
+        world position.
+
+        Parameters
+        ----------
+        joint : str or BvhNode
+            The joint to extract, by its name or as the node itself (see
+            :meth:`index`, ``space='joint'``). Of two joints that share a
+            name, pass the node.
+        keep_ancestors : bool
+            Not implemented yet: ``True`` raises
+            ``NotImplementedError``.
+
+        Returns
+        -------
+        Bvh
+            New Bvh whose root is ``joint``, with the motion of the nodes
+            it keeps.
+
+        Raises
+        ------
+        TypeError
+            If ``joint`` is neither a ``str`` nor a ``BvhNode`` (an
+            integer included).
+        ValueError
+            If :meth:`index` refuses ``joint`` in joint space: an end
+            site, a name that no joint or more than one joint carries, or
+            a node of another clip.
+        NotImplementedError
+            If ``keep_ancestors`` is ``True``.
+        """
+        if keep_ancestors:
+            raise NotImplementedError(
+                "extract_subtree(keep_ancestors=True), which keeps the chain "
+                "of ancestors above the joint and removes every branch beside "
+                "it, is not implemented yet."
+            )
+        start = self._non_end_site_indices()[self.index(joint, space="joint")]
+        if start == 0:
+            return self.copy()
+
+        # Nodes are in depth-first order, so the subtree is the run of
+        # nodes after the joint whose parents are in it.
+        kept = [start]
+        inside = {id(self.nodes[start])}
+        for i in range(start + 1, len(self.nodes)):
+            if id(self.nodes[i].parent) not in inside:
+                break
+            inside.add(id(self.nodes[i]))
+            kept.append(i)
+        new_position = {old: new for new, old in enumerate(kept)}
+        kept_joints = [i for i in kept if not self.nodes[i].is_end_site()]
+
+        table = self.to_node_table()
+        rows = []
+        for old in kept:
+            row = table[old]
+            row["parent"] = None if old == start else new_position[row["parent"]]
+            rows.append(row)
+        rows[0]["offset"] = self._rest_pose()[start].copy()
+        rows[0]["pos_channels"] = ["X", "Y", "Z"]
+
+        topology = self.fk_topology
+        motion = self._motion_on_skeleton()
+        # Selecting the kept columns makes new arrays.
+        joint_angles = motion["joint_angles"][:, topology.joint_idx[kept_joints]]
+        joint_angles[:, 0] = rotations.rotmat_to_euler(
+            self._world_rotmats(start), topology.euler_orders[topology.joint_idx[start]]
+        )
+        translation_columns = [
+            int(topology.translation_idx[i]) for i in kept[1:] if topology.translation_idx[i] >= 0
+        ]
+        return self._derive_clip_of_kept_joints(
+            {
+                "root_pos": self._world_node_positions()[:, start].copy(),
+                "joint_angles": joint_angles,
+                "joint_translations": motion["joint_translations"][:, translation_columns],
+            },
+            nodes_from_table(rows),
+            {old: new_position[old] for old in kept_joints},
         )
 
     def _derive_clip_of_kept_joints(

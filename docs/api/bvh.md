@@ -299,6 +299,10 @@ Timeline and skeleton editing (see the [Skeleton Operations guide](../guide/skel
     options:
       heading_level: 3
 
+::: pybvh.bvh.Bvh.extract_subtree
+    options:
+      heading_level: 3
+
 ::: pybvh.bvh.Bvh.retarget
     options:
       heading_level: 3

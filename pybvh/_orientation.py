@@ -490,10 +490,11 @@ _MIN_REST_SPREAD = 1e-6
 class _RestUp(NamedTuple):
     """The skeleton's own up and what it was read from.
 
-    ``source`` is ``"set"`` (stated by the user, not read), ``"named_joint"`` (the up marker,
-    :func:`_up_marker_index`), ``"leg_pair"`` (no marker: opposite the
-    legs, :func:`_up_from_leg_pair`) or ``"largest_spread"`` (neither:
-    the axis along which the body spreads most in the rest pose).
+    ``source`` is ``"set"`` (stated by the user, not read),
+    ``"named_joint"`` (the up marker, :func:`_up_marker_index`),
+    ``"leg_pair"`` (no marker: opposite the legs,
+    :func:`_up_from_leg_pair`) or ``"largest_spread"`` (neither: the axis
+    along which the body spreads most in the rest pose).
     """
 
     axis: str
@@ -558,14 +559,15 @@ def _infer_rest_up(skeleton: _RestSkeleton, anchor: int) -> _RestUp | None:
     """The skeleton's own up, read from the rest pose alone, with its source.
 
     The rest up the user stated (``skeleton.stated_rest_up``) wins: the
-    rest pose is not read for it. Otherwise the main axis from the body anchor to the node
-    :func:`_up_marker_index` finds; without one, the axis opposite the
-    legs, the L/R pair that meets at the anchor
+    rest pose is not read for it. Otherwise the main axis from the body
+    anchor to the node :func:`_up_marker_index` finds; without one, the
+    axis opposite the legs, the L/R pair that meets at the anchor
     (:func:`_up_from_leg_pair`); without such a pair, the axis along
     which the body (:func:`_find_body`) spreads most in the rest pose,
-    signed by the side of the anchor its nodes lie on. The largest spread is the weakest reading: a
-    T-pose wider than tall spreads most along its arms, and hips
-    mid-body put as much of it below the anchor as above.
+    signed by the side of the anchor its nodes lie on. The largest
+    spread is the weakest reading: a T-pose wider than tall spreads most
+    along its arms, and hips mid-body put as much of it below the anchor
+    as above.
 
     Parameters
     ----------

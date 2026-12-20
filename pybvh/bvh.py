@@ -4839,8 +4839,9 @@ class Bvh:
     def extract_subtree(self, joint: NodeSelector, keep_ancestors: bool = False) -> Bvh:
         """Extract one joint and every node below it into a new Bvh.
 
-        The joint becomes the root of the result, and no ancestor of it
-        is kept. Its nodes are the joint and its descendants, in the
+        By default, the joint becomes the root of the result, and no
+        ancestor of it is kept; ``keep_ancestors=True`` keeps them (see
+        below). Its nodes are the joint and its descendants, in the
         source's order. Every kept node stays where it was: in every
         frame, its world position (:meth:`node_positions`) is the
         source's, and in the rest pose placed at the new root's offset
@@ -4893,6 +4894,18 @@ class Bvh:
         The root as ``joint`` gives a copy of the whole clip, equal to
         the source; a static root keeps ``CHANNELS 0``.
 
+        With ``keep_ancestors=True``, the joint's ancestors stay, each
+        with its motion, and every branch beside the chain of ancestors
+        is removed. The root stays the source's root, a static root
+        keeping ``CHANNELS 0`` at its offset, and the nodes are the chain
+        and the subtree, in the source's order. Nothing is converted:
+        every kept joint keeps its parent, its offset, its channels, its
+        angles and its joint translations, and :attr:`root_pos` is the
+        source's. So every kept node's world position is the source's,
+        bit for bit, since forward kinematics sums the same chain from
+        the same root in the same order. It is :meth:`extract_joints` of
+        the chain of ancestors and the subtree's joints.
+
         The result carries what :meth:`extract_joints` carries:
         ``source_path``, a manual ``world_up`` override, a user-set
         ``lr_mapping`` (filtered to pairs whose joints are both kept) and
@@ -4909,14 +4922,17 @@ class Bvh:
             :meth:`index`, ``space='joint'``). Of two joints that share a
             name, pass the node.
         keep_ancestors : bool
-            Not implemented yet: ``True`` raises
-            ``NotImplementedError``.
+            ``False`` (the default) makes ``joint`` the root of the
+            result. ``True`` keeps the chain of ancestors above it, the
+            source's root at its top, and removes every branch beside
+            that chain.
 
         Returns
         -------
         Bvh
-            New Bvh whose root is ``joint``, with the motion of the nodes
-            it keeps.
+            New Bvh whose root is ``joint``, or the source's root with
+            ``keep_ancestors=True``, with the motion of the nodes it
+            keeps.
 
         Raises
         ------
@@ -4927,15 +4943,7 @@ class Bvh:
             If :meth:`index` refuses ``joint`` in joint space: an end
             site, a name that no joint or more than one joint carries, or
             a node of another clip.
-        NotImplementedError
-            If ``keep_ancestors`` is ``True``.
         """
-        if keep_ancestors:
-            raise NotImplementedError(
-                "extract_subtree(keep_ancestors=True), which keeps the chain "
-                "of ancestors above the joint and removes every branch beside "
-                "it, is not implemented yet."
-            )
         start = self._non_end_site_indices()[self.index(joint, space="joint")]
         if start == 0:
             return self.copy()
@@ -4949,8 +4957,17 @@ class Bvh:
                 break
             inside.add(id(self.nodes[i]))
             kept.append(i)
-        new_position = {old: new for new, old in enumerate(kept)}
         kept_joints = [i for i in kept if not self.nodes[i].is_end_site()]
+        if keep_ancestors:
+            # Each kept joint keeps its parent, so extract_joints collapses
+            # no offset and keeps every stored value.
+            ancestors = []
+            walker = self.nodes[start].parent
+            while walker is not None:
+                ancestors.append(walker)
+                walker = walker.parent
+            return self.extract_joints(ancestors + [self.nodes[i] for i in kept_joints])
+        new_position = {old: new for new, old in enumerate(kept)}
 
         table = self.to_node_table()
         rows = []

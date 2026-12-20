@@ -146,11 +146,6 @@ class TestRefusals:
             twins.extract_subtree("LeftArm")
         assert str(refusal.value) == str(index_error.value)
 
-    def test_keep_ancestors_is_not_implemented_yet(self):
-        source = read_bvh_file(BVH_DATA / "cmu_12_01_walk.bvh")
-        with pytest.raises(NotImplementedError, match="keep_ancestors=True"):
-            source.extract_subtree("Spine1", keep_ancestors=True)
-
 
 class TestWhatTheResultCarries:
     """What ``extract_joints`` carries, the result carries (``TestExtractJointsMetadata``)."""
@@ -308,3 +303,95 @@ class TestUnderAStaticRootAboveTheOrigin:
         subtree = source.extract_subtree(joint)
         subtree.write(tmp_path / "subtree.bvh")
         assert read_bvh_file(tmp_path / "subtree.bvh") == subtree
+
+
+# Joints cut with keep_ancestors=True, each with the positions in its clip's
+# ``nodes`` of the nodes it keeps, and the columns of ``joint_translations``
+# they keep. In the bundled walk, the chain above Spine1 (node 15) is Hips,
+# LowerBack and Spine (nodes 0, 13 and 14); the legs, nodes 1 to 12, go, and
+# no joint translates. In synthetic_stretch, the chain above LeftShoulder
+# (node 7) is Hips, Spine, Spine1 and Chest (nodes 0 to 3); the head, the right
+# arm and the legs go, and of the translating joints LeftShoulder, LeftArm and
+# RightShoulder (columns 0 to 2), the first two stay.
+WITH_ANCESTORS = {
+    "walk Spine1": ("cmu_12_01_walk.bvh", "Spine1", [0, 13, 14, *range(15, 38)], []),
+    "stretch LeftShoulder": (
+        "synthetic/synthetic_stretch.bvh",
+        "LeftShoulder",
+        [0, 1, 2, 3, *range(7, 12)],
+        [0, 1],
+    ),
+}
+
+
+@pytest.fixture(params=WITH_ANCESTORS.values(), ids=WITH_ANCESTORS)
+def ancestors_case(request):
+    """The source clip, the joint, the positions of the nodes it keeps with
+    its ancestors, and the columns of ``joint_translations`` they keep."""
+    file, joint, kept, translation_columns = request.param
+    return read_bvh_file(BVH_DATA / file), joint, kept, translation_columns
+
+
+class TestKeepAncestors:
+    """``keep_ancestors=True`` keeps the chain above the joint, each joint of
+    it with its motion, and removes every branch beside it: no stored value
+    of a kept joint changes."""
+
+    def test_the_root_stays_and_the_nodes_are_the_chain_and_the_subtree_in_order(
+        self, ancestors_case
+    ):
+        source, joint, kept, _ = ancestors_case
+        result = source.extract_subtree(joint, keep_ancestors=True)
+        assert result.root.name == source.root.name
+        assert [node.name for node in result.nodes] == [source.nodes[i].name for i in kept]
+
+    def test_the_kept_joints_keep_their_motion_exactly(self, ancestors_case):
+        source, joint, kept, translation_columns = ancestors_case
+        result = source.extract_subtree(joint, keep_ancestors=True)
+        angle_columns = [
+            source.index(source.nodes[i], space="joint")
+            for i in kept
+            if not source.nodes[i].is_end_site()
+        ]
+        np.testing.assert_array_equal(result.joint_angles, source.joint_angles[:, angle_columns])
+        np.testing.assert_array_equal(
+            result.joint_translations, source.joint_translations[:, translation_columns]
+        )
+        np.testing.assert_array_equal(result.root_pos, source.root_pos)
+
+    def test_every_kept_node_keeps_its_world_position_exactly(self, ancestors_case):
+        # Each kept node's chain from the root is the source's, so forward
+        # kinematics sums the same terms in the same order.
+        source, joint, kept, _ = ancestors_case
+        result = source.extract_subtree(joint, keep_ancestors=True)
+        np.testing.assert_array_equal(result.node_positions(), source.node_positions()[:, kept])
+
+    def test_the_result_is_written_and_read_back_as_an_equal_clip(self, ancestors_case, tmp_path):
+        # No value is converted, so the file's 6 decimals hold them all.
+        source, joint, _, _ = ancestors_case
+        result = source.extract_subtree(joint, keep_ancestors=True)
+        result.write(tmp_path / "result.bvh")
+        assert read_bvh_file(tmp_path / "result.bvh") == result
+
+    @pytest.mark.parametrize("joint", UNDER_A_STATIC_ROOT)
+    def test_a_static_root_stays_static_at_its_offset(self, joint, tmp_path):
+        source = read_bvh_file(BVH_DATA / "synthetic" / "ik_targets_static_root.bvh")
+        self._assert_the_static_root_stays(source, joint, tmp_path)
+
+    @pytest.mark.parametrize("joint", ["Hips", "Prop"])
+    def test_a_static_root_above_the_origin_stays_static_at_its_offset(self, joint, tmp_path):
+        # In blender_style_text the static root stands at 0 2 0.
+        path = tmp_path / "blender_style.bvh"
+        path.write_text(blender_style_text(3))
+        self._assert_the_static_root_stays(read_bvh_file(path), joint, tmp_path)
+
+    @staticmethod
+    def _assert_the_static_root_stays(source, joint, tmp_path):
+        result = source.extract_subtree(joint, keep_ancestors=True)
+        assert result.root.name == "__0"
+        assert result.root.is_static()
+        np.testing.assert_array_equal(result.root.offset, source.root.offset)
+        result.write(tmp_path / "result.bvh")
+        lines = (tmp_path / "result.bvh").read_text().splitlines()
+        assert lines[1] == "ROOT __0"
+        assert next(line.strip() for line in lines if "CHANNELS" in line) == "CHANNELS 0"

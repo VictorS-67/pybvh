@@ -44,7 +44,7 @@ from pybvh.tools import get_main_direction
 from pybvh.transforms import reorient_rest_forward, reorient_rest_up, reorient_world_up
 
 sys.path.insert(0, str(Path(__file__).parent))  # for synthetic_bvh
-from default_rest_forward_clips import NO_PAIR_CLIPS
+from default_rest_forward_clips import NO_PAIR_CLIPS, PAIR_ALONG_REST_UP_CLIPS
 from synthetic_bvh import (
     make_bare_substring_lr_bvh,
     make_dot_lr_bvh,
@@ -6199,6 +6199,22 @@ class TestHarmonizeRefusesADefaultRestForward:
                     target_rest_forward=default if target == "default" else other,
                     on_incompatible=on_incompatible,
                 )
+
+    @pytest.mark.parametrize("target", ["default", "other"])
+    @pytest.mark.parametrize(
+        ("make", "default", "other"),
+        PAIR_ALONG_REST_UP_CLIPS.values(),
+        ids=PAIR_ALONG_REST_UP_CLIPS,
+    )
+    def test_a_pair_along_rest_up_raises_its_own_cause(self, make, default, other, target):
+        from pybvh.batch import harmonize
+
+        clip = make()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(ValueError, match="along rest up '\\+y' is removed") as raised:
+                harmonize([clip], target_rest_forward=default if target == "default" else other)
+        assert "finds none" not in str(raised.value)
 
     @pytest.mark.parametrize(
         ("make", "default", "other"),

@@ -688,3 +688,70 @@ class TestReorientWorldUpCarriesTheStatedAxes:
             clip.reorient_world_up("+x", inplace=True)
         clip.root_pos = clip.root_pos[:-1]
         assert (clip.rest_up, clip.rest_forward) == ("+z", "+x")
+
+
+def _mirrored(call, clip, **kwargs):
+    """The clip *call* mirrors, or *clip* itself when it mirrors in place."""
+    result = call(clip, **kwargs)
+    return clip if result is None else result
+
+
+MIRROR_CALLS = {
+    "function": lambda clip, **kw: transforms.mirror(clip, **kw),
+    "function, in place": lambda clip, **kw: transforms.mirror(clip, inplace=True, **kw),
+    "method": lambda clip, **kw: clip.mirror(**kw),
+    "method, in place": lambda clip, **kw: clip.mirror(inplace=True, **kw),
+}
+
+
+def _stated_body():
+    """bvh_test1.bvh with its rest frame stated as its pairs measure it: rest
+    up +z from the head, rest left -x, so rest forward -x × +z = +y."""
+    clip = read_bvh_file(BVH_DIR / "bvh_test1.bvh")
+    clip.rest_up = "+z"
+    clip.rest_forward = "+y"
+    return clip
+
+
+@pytest.mark.parametrize("call", MIRROR_CALLS.values(), ids=MIRROR_CALLS)
+class TestMirrorCarriesTheStatedAxes:
+    """mirror reflects the offsets along its lateral axis, so a stated axis
+    along it is reversed and one across it is kept; both stay stated, and
+    stay what the pairs of the mirrored clip measure (#237)."""
+
+    @staticmethod
+    def _assert_stated(clip, up, forward):
+        report = clip.orientation_report
+        assert (report.rest_up, report.rest_up_source) == (up, "set")
+        assert (report.rest_forward, report.rest_forward_source) == (forward, "set")
+        # Returned to pybvh's reading, the mirrored rest pose gives the same.
+        clip.rest_up = None
+        clip.rest_forward = None
+        assert (clip.rest_up, clip.rest_forward) == (up, forward)
+
+    def test_the_automatic_axis_keeps_both(self, call):
+        # The automatic axis is rest left, x, across both stated axes.
+        self._assert_stated(_mirrored(call, _stated_body()), "+z", "+y")
+
+    def test_a_lateral_axis_along_the_stated_forward_reverses_it(self, call):
+        self._assert_stated(_mirrored(call, _stated_body(), lateral="y"), "+z", "-y")
+
+    def test_a_lateral_axis_along_the_stated_up_reverses_it(self, call):
+        self._assert_stated(_mirrored(call, _stated_body(), lateral="-z"), "-z", "+y")
+
+
+class TestMirrorLeavesTheSourceAndARefusedEdit:
+    def test_the_source_keeps_its_stated_axes(self):
+        clip = _stated_body()
+        clip.mirror(lateral="y")
+        assert (clip.rest_up, clip.rest_forward) == ("+z", "+y")
+
+    def test_a_refused_edit_in_place_leaves_them_as_they_were(self):
+        # The setters permit root_pos and joint_angles to disagree on frame
+        # count between two assignments; an edit in place refuses such a clip.
+        clip = _stated_body()
+        clip.joint_angles = clip.joint_angles[:-1]
+        with pytest.raises(ValueError, match="disagree on frame count"):
+            clip.mirror(lateral="y", inplace=True)
+        clip.root_pos = clip.root_pos[:-1]
+        assert (clip.rest_up, clip.rest_forward) == ("+z", "+y")

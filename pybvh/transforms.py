@@ -1069,6 +1069,12 @@ def mirror(
     measured along world up, :attr:`~pybvh.bvh.Bvh.floor_height` first,
     is then the mirrored clip's.
 
+    A stated :attr:`~pybvh.bvh.Bvh.rest_up` and
+    :attr:`~pybvh.bvh.Bvh.rest_forward` are reflected with the offsets and
+    stay stated: a lateral axis along one of them reverses it, and an axis
+    across both keeps them. The automatic axis, rest left, lies across rest
+    up, and across a stated rest forward that the pairs agree with.
+
     Parameters
     ----------
     bvh : Bvh
@@ -1232,10 +1238,12 @@ def mirror(
     target._replace_offsets(offsets, translations=new_translations)
 
     # The frames are reflected along the lateral axis, so world up is too:
-    # reversed when the lateral axis is world up, kept otherwise. Last, so
-    # that an edit refused above leaves it as it was.
+    # reversed when the lateral axis is world up, kept otherwise; and the
+    # offsets are, so the stated rest up and rest forward are too. Last, so
+    # that an edit refused above leaves them as they were.
     reflection = np.eye(3)
     reflection[lateral_idx, lateral_idx] = -1.0
+    target._carry_rest_frame(reflection)
     target._carry_world_up(reflection)
 
     if inplace:

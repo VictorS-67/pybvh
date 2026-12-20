@@ -67,13 +67,13 @@ bvh_random = transforms.random_rotate_vertical(bvh, rng=np.random.default_rng(42
 By default, the rotation turns about the **world origin**. So a character captured away from the origin sweeps along an arc, and it does not turn where it stands. To choose another point, use `pivot=`:
 
 ```python
-bvh_turned = transforms.rotate_vertical(bvh, np.pi / 2, pivot="root")        # turn in place
+bvh_turned = transforms.rotate_vertical(bvh, np.pi / 2, pivot="anchor")      # turn in place
 bvh_turned = transforms.rotate_vertical(bvh, np.pi / 2, pivot=[100, 0, -50])  # about a fixed landmark
 ```
 
-`pivot="root"` is the first frame's root position, projected to the ground plane. pybvh reads only the two horizontal components of an explicit point, because every point on a vertical line spans the same rotation axis. So the choice never alters heights. It never alters joint angles either: the pivot moves the root trajectory and nothing else.
+`pivot="anchor"` is the position of the body anchor (`bvh.body_anchor`) at the first frame, projected to the ground plane: the point that `node_positions(centered="first_ground")` subtracts. On a clip whose body anchor is its root, it is the first frame's root position. On a clip with no body, `pivot="anchor"` raises a `ValueError` that names the candidates for the body anchor. pybvh reads only the two horizontal components of an explicit point, because every point on a vertical line spans the same rotation axis. So the choice never alters heights. It never alters joint angles either: the pivot moves the root trajectory and nothing else.
 
-Equivalently, `pivot="root"` is *center on the first-frame root → rotate about the origin → un-center*. So a pipeline that already centers its clips gets turn-in-place from the default, and it needs no `pivot=`.
+Equivalently, `pivot="anchor"` is *center on the first-frame body anchor in the ground plane → rotate about the origin → un-center*. So a pipeline that already centers its clips gets turn-in-place from the default, and it needs no `pivot=`.
 
 ### Speed perturbation
 
@@ -133,7 +133,7 @@ from pybvh.transforms import rotate_angles_vertical, mirror_angles
 # Operate directly on (F, J, 3) Euler arrays
 new_angles, new_pos = rotate_angles_vertical(
     bvh.joint_angles, bvh.root_pos, angle=np.pi / 4,
-    up_idx=1, root_order="ZYX")   # same pivot= as the Bvh-level twin
+    up_idx=1, root_order="ZYX")   # pivot= takes "origin", "root" (the first frame's root) or a point
 
 # Mirror with index pairs
 pairs = bvh.lr_pairs or []

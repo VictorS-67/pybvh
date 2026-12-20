@@ -285,6 +285,40 @@ class TestHierarchyLevelReturns:
         assert clip.floor_height < clip.node_positions()[..., 1].mean()
 
 
+class TestVerticalTurn:
+    """``rotate_vertical`` is hierarchy-level, but ``pivot="anchor"`` reads the body.
+
+    On the root that moves only: a static root refuses ``rotate_vertical``.
+    """
+
+    NAME = "two_figures_moving_root.bvh"
+
+    @pytest.mark.parametrize(
+        "turn",
+        [
+            lambda b: b.rotate_vertical(0.4, world_up="+y", pivot="anchor"),
+            lambda b: b.random_rotate_vertical(
+                world_up="+y", pivot="anchor", rng=np.random.default_rng(0)
+            ),
+        ],
+        ids=["rotate_vertical", "random_rotate_vertical"],
+    )
+    def test_the_anchor_pivot_raises(self, turn):
+        with pytest.raises(ValueError, match="no body") as raised:
+            turn(_read(self.NAME))
+        assert "'Hips'" in str(raised.value)
+        assert "'Hips_2'" in str(raised.value)
+        assert "bvh.body_anchor = " in str(raised.value)
+
+    def test_the_origin_pivot_turns_with_world_up_given(self):
+        clip = _read(self.NAME)
+        hips = clip.node_index["Hips"]
+        turned = clip.rotate_vertical(np.pi / 2, world_up="+y", pivot="origin")
+        # A quarter turn about +y takes (x, z) to (z, -x).
+        x, y, z = clip.node_positions(frame=0)[hips]
+        np.testing.assert_allclose(turned.node_positions(frame=0)[hips], [z, y, -x], atol=1e-9)
+
+
 class TestDrawing:
     """Drawing is hierarchy-level, but it reads world up, whose guess is body-level."""
 

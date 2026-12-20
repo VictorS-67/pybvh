@@ -185,7 +185,7 @@ def translate_root(
     if off.shape != (3,):
         raise ValueError(f"offset must have shape (3,), got {off.shape}")
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
     target._set_motion(**moving.motion_at(target, moving.positions(target) + off))  # (F,K,3)+(3,)
     if inplace:
         return None
@@ -297,7 +297,7 @@ def add_rotation_noise(
     if rng is None:
         rng = np.random.default_rng()
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
     if sigma_rad > 0:
         noise = rng.normal(0.0, sigma_rad, target.joint_angles.shape)
         if target.root.is_static():
@@ -381,7 +381,7 @@ def add_position_noise(
     if rng is None:
         rng = np.random.default_rng()
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
     if sigma > 0:
         positions = moving.positions(target)
         # One noise vector per frame, the same for every moving joint.
@@ -562,7 +562,7 @@ def drop_frames(
         motion[entry.name] = array.copy()
         motion[entry.name][drop_mask] = between
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
     target._set_motion(**motion)
     if inplace:
         return None
@@ -827,7 +827,7 @@ def rotate_vertical(
     # Read on the clip given, before the copy, whose cache of positions
     # it may reuse.
     kernel_pivot = _bvh_vertical_pivot(bvh, pivot)
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
 
     # Determine up axis — use the Bvh's world_up property so manual
     # overrides are respected.
@@ -1121,7 +1121,7 @@ def mirror(
     # `_rest_left_of`, where the clip's own pairs find none.
     bvh._body_anchor_index()
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
 
     # --- Detect L/R pairs (first, so we can fail fast with a clear error) ---
     explicit_mapping = lr_mapping is not None
@@ -1386,7 +1386,7 @@ def reorient_world_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | Non
     old_up = _validate_axis_string(bvh.world_up)
     new_up = _validate_axis_string(new_up)
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
 
     if old_up == new_up:
         return None if inplace else target
@@ -1536,7 +1536,7 @@ def reorient_rest_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | None
     current_rest_up = _required_rest_up(bvh)
     new_up = _validate_axis_string(new_up)
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
 
     if current_rest_up == new_up:
         return None if inplace else target
@@ -1634,7 +1634,7 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
 
     current_fwd = _required_rest_forward(bvh)
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
 
     if current_fwd == new_forward:
         return None if inplace else target

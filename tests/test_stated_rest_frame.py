@@ -866,6 +866,58 @@ class TestRetargetTakesTheStatedAxesOfNewSkeleton:
         assert report.rest_up == "+x"
 
 
+def _hand_with_its_rest_up_along_z():
+    """The hand with its fingers along z, so that its rest up, from the
+    largest spread, is +z."""
+    table = hand().to_node_table()
+    for row in table:
+        x, y, z = row["offset"]
+        row["offset"] = [z, y, x]
+    return hand().copy(nodes=table)
+
+
+def _hand_mapping_cleared():
+    """The hand after `lr_mapping = None`, which starts its own guess again."""
+    clip = hand()
+    clip.lr_mapping = None
+    return clip
+
+
+# A clip whose world-up guess is not made yet, an in-place edit that changes
+# the rest up the guess falls back to, and the world up its copy keeps: the
+# stated hand guesses +z from its stated rest up, the hand +x from its own.
+PENDING_GUESS_EDITS = {
+    "stated, retarget": (_stated_hand, lambda c: c.retarget(hand(), inplace=True), "+z"),
+    "stated, reorient_rest_up": (
+        _stated_hand,
+        lambda c: c.reorient_rest_up("+y", inplace=True),
+        "+z",
+    ),
+    "mapping cleared, retarget": (
+        _hand_mapping_cleared,
+        lambda c: c.retarget(_hand_with_its_rest_up_along_z(), inplace=True),
+        "+x",
+    ),
+    "mapping cleared, reorient_rest_up": (
+        _hand_mapping_cleared,
+        lambda c: c.reorient_rest_up("+z", inplace=True),
+        "+x",
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("make", "edit", "world_up"), PENDING_GUESS_EDITS.values(), ids=PENDING_GUESS_EDITS
+)
+def test_an_in_place_edit_keeps_a_guess_not_made_yet(make, edit, world_up):
+    # A copy guesses world up on its source before the edit (ADR 0003): an
+    # edit in place guesses it before the edit too, not from the edited
+    # rest pose.
+    clip = make()
+    edit(clip)
+    assert clip.world_up == world_up
+
+
 def test_writing_a_file_loses_both_stated_axes(tmp_path):
     # The BVH format has no field for them: the clip read back gives
     # pybvh's reading of the hand, rest up +x and the default +y.

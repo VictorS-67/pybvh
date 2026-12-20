@@ -1728,6 +1728,20 @@ class Bvh:
         if self.frame_count > 0 and len(self.nodes) > 1 and self._has_body():
             _ = self.world_up
 
+    def _edit_target(self, inplace: bool) -> Bvh:
+        """The clip an edit of pybvh writes: a copy, or with *inplace* this
+        clip, its world-up guess made first.
+
+        A copy is made after the guess, on this clip (:meth:`__getstate__`),
+        so an edit in place makes it first too: the edit keeps which way is
+        up, and a guess made after it would read the edited rest pose or
+        frames (ADR 0003, decision 3).
+        """
+        if not inplace:
+            return self.copy()
+        self._settle_world_up()
+        return self
+
     def _carry_world_up(self, scene_map: npt.NDArray[np.float64]) -> None:
         """Carry world up, guessed and set, by ``scene_map``, the
         axis-aligned orthogonal map (a rotation or a reflection) an edit
@@ -4084,7 +4098,7 @@ class Bvh:
             + (offsets - self._offsets())[translating]
         )
 
-        target = self if inplace else self.copy()
+        target = self._edit_target(inplace)
         target._replace_offsets(offsets, translations=translations)
         # The result's rest pose is new_skeleton's, so its stated axes are
         # new_skeleton's: this clip's describe a rest pose it no longer has.
@@ -4272,7 +4286,7 @@ class Bvh:
                 "To reflect the clip, call mirror(); to resize it, pass a "
                 "positive factor."
             )
-        target = self if inplace else self.copy()
+        target = self._edit_target(inplace)
         # root_pos first: the offset edit sets a static root's root_pos
         # to its new offset, which a later scaling would scale twice.
         target._set_motion(root_pos=target.root_pos * factor)
@@ -4388,7 +4402,7 @@ class Bvh:
         :meth:`_in_euler_order` with the joints that declare rotation
         channels.
         """
-        target = self if inplace else self.copy()
+        target = self._edit_target(inplace)
         # The new skeleton is built, and the order checked, before any
         # angle is converted.
         table = nodes_to_table(target.nodes)

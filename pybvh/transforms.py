@@ -1058,6 +1058,17 @@ def mirror(
     offsets are: the lateral component negated, the columns of an L/R
     pair swapped.
 
+    World up, set or guessed, is reflected with the frames. A mirror
+    whose lateral axis is world up (``lateral='z'`` on a ``'+z'`` clip,
+    or the automatic axis on a rest pose lying on its side) reverses it;
+    a mirror along another axis keeps it. A set axis is your statement
+    about which way is up in the frames, so it is reversed with them and
+    stays set, rather than kept as written, which the mirrored frames
+    would contradict. A guess is reversed
+    without guessing again and without warning again. Every value
+    measured along world up, :attr:`~pybvh.bvh.Bvh.floor_height` first,
+    is then the mirrored clip's.
+
     Parameters
     ----------
     bvh : Bvh
@@ -1190,6 +1201,12 @@ def mirror(
             f"but its L/R partner {right_name!r} has "
             f"{num_right}."
         )
+
+    # The frames are reflected along the lateral axis, so world up is too:
+    # reversed when the lateral axis is world up, kept otherwise.
+    reflection = np.eye(3)
+    reflection[lateral_idx, lateral_idx] = -1.0
+    target._carry_world_up(reflection)
 
     # --- Steps 1, 4, 5: Mirror arrays via NumPy-level API ---
     rot_ch = [j.rot_channels for j in joints]
@@ -1363,7 +1380,7 @@ def reorient_world_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | Non
         return None if inplace else target
 
     R = rotations._axis_aligned_rotation(_axis_to_vector(old_up), _axis_to_vector(new_up))
-    target._rotate_world_up_guess(R)
+    target._carry_world_up(R)
 
     motion = target._motion_on_skeleton()
 

@@ -1110,6 +1110,7 @@ class TestReport:
             body_anchor="Hips",
             body_anchor_source="lr_pairs",
             body_anchor_candidates=("Hips",),
+            rest_frame_conflict=None,
         )
 
     def test_a_skeleton_with_no_body(self):

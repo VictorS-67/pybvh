@@ -1446,7 +1446,7 @@ def _required_rest_forward(bvh: Bvh) -> str:
     before it. Which of the two causes holds is read from the pairs of the
     body: none, or pairs whose rest left reads ``None``.
     """
-    report = bvh._body_orientation()
+    report = bvh._forward_orientation()
     assert report.rest_forward is not None  # a clip with a body has one
     if report.rest_forward_source != "default":
         return report.rest_forward

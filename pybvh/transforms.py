@@ -777,8 +777,10 @@ def rotate_vertical(
         through space along an arc rather than turning where it stands.
         ``"anchor"`` is that turn-in-place — it pivots about the
         :attr:`~pybvh.Bvh.body_anchor`'s position at the first frame,
-        projected to the ground plane: the point that
-        ``node_positions(centered="first_ground")`` subtracts. On a clip
+        projected to the plane perpendicular to the up axis of the turn:
+        under the clip's own world up, the point that
+        ``node_positions(centered="first_ground")`` subtracts; with
+        another ``world_up=``, the projection along that axis. On a clip
         whose body anchor is its root, that is the first frame's root
         position. An explicit ``(3,)`` point pivots about a fixed
         landmark (a dataset capture centre, a stage mark). Only the two

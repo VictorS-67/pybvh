@@ -1063,7 +1063,7 @@ class TestReorientRestForwardRefusesADefault:
         with pytest.raises(ValueError, match="finds none") as raised:
             call(clip, default if target == "default" else other)
         assert 'bvh.lr_mapping = {"LeftArm": "RightArm"}' in str(raised.value)
-        assert "cannot be turned yet" in str(raised.value)
+        assert "`bvh.rest_forward = ...`" in str(raised.value)
 
     def test_pairs_outside_the_body_are_no_pair_in_the_body(self):
         # The two IK targets hang from the static root beside the hips'
@@ -1099,9 +1099,10 @@ class TestReorientRestForwardRefusesADefault:
             "none, so its rest forward '+x' is only the arbitrary-but-stable axis for "
             "rest up '+z', and a turn from it would depend on that choice. Name one "
             'pair, for example `bvh.lr_mapping = {"LeftArm": "RightArm"}`, with these '
-            "names replaced by a left and a right joint of this clip. A skeleton with "
-            "no left and right joints cannot be turned yet "
-            "(https://github.com/VictorS-67/pybvh/issues/237)."
+            "names replaced by a left and a right joint of this clip. On a skeleton "
+            "with no left and right joints, state the axis its rest pose faces, one "
+            "perpendicular to rest up '+z', with `bvh.rest_forward = ...`, or pass "
+            "`rest_forward=` to read_bvh_file."
         )
         with pytest.raises(ValueError) as along_up:
             clip_with_a_pair_along_rest_up().reorient_rest_forward("+x")

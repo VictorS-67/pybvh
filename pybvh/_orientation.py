@@ -104,7 +104,7 @@ _FOOT_NAMES = ("leg", "foot", "toe", "toes")
 
 # What each orientation fact was read from, as OrientationReport names it.
 _RestUpSource = Literal["named_joint", "leg_pair", "largest_spread"]
-_RestForwardSource = Literal["lr_geometry", "default"]
+_RestForwardSource = Literal["set", "lr_geometry", "default"]
 _WorldUpGuessSource = Literal["first_frame", "rest_up", "default"]
 _WorldUpSource = Literal["set", _WorldUpGuessSource]
 _LrMappingSource = Literal["set", "names"]
@@ -1218,7 +1218,9 @@ def _warn_rest_forward_defaulted(rest_forward: str, rest_up: str | None) -> None
         f"{rest_forward!r}, the arbitrary-but-stable axis for {keyed_on}. "
         f"rest_forward, rest_forward_axis and the heading root_trajectory "
         f"builds on it are a default here, not a property of this file. "
-        f"Set `bvh.lr_mapping = {{...}}` to fix it; "
+        f"Set `bvh.lr_mapping = {{...}}` to fix it, or, on a skeleton with no "
+        f"left and right joints, state the axis it faces with "
+        f"`bvh.rest_forward = ...`; "
         f"`bvh.orientation_report.rest_forward_source` is 'default' here.",
         UserWarning,
         stacklevel=user_stacklevel(),
@@ -1474,7 +1476,10 @@ class OrientationReport:
     rest_forward : str or None
         The direction the rest pose faces in the skeleton's own frame;
         ``None`` on a clip with no body.
-    rest_forward_source : {"lr_geometry", "default"} or None
+    rest_forward_source : {"set", "lr_geometry", "default"} or None
+        ``"set"``: stated by the user, assigned to
+        :attr:`Bvh.rest_forward <pybvh.bvh.Bvh.rest_forward>` or passed as
+        ``rest_forward=`` at load; the rest pose is not read for it.
         ``"lr_geometry"``: ``rest_left × rest_up``, measured.
         ``"default"``: no ``rest_left``, so the house default for
         ``rest_up`` (``'+y'`` gives ``'+z'``, ``'+z'`` gives ``'+x'``,
@@ -1557,6 +1562,7 @@ def _build_orientation_report(
     lr_mapping_source: _LrMappingSource | None,
     body_anchor: _BodyAnchor,
     nodes: Sequence[BvhNode],
+    stated_rest_forward: str | None = None,
 ) -> OrientationReport:
     """Read the skeleton's own frame from the rest pose, beside world up.
 
@@ -1582,6 +1588,9 @@ def _build_orientation_report(
         are ``None``.
     nodes : sequence of BvhNode
         The clip's nodes, which the anchor's indices are read into.
+    stated_rest_forward : str or None
+        The rest forward the user stated, a signed axis string (reported
+        as ``"set"``), or ``None`` to read it from the rest pose.
 
     Returns
     -------
@@ -1600,8 +1609,11 @@ def _build_orientation_report(
     rest_up = rest_left = None
     if body_anchor.node is not None:
         rest_up, rest_left = _infer_rest_up_and_left(skeleton, body_anchor.node)
-        rest_forward = _infer_rest_forward(rest_left, None if rest_up is None else rest_up.axis)
-        rest_forward_source = "lr_geometry" if rest_left is not None else "default"
+        if stated_rest_forward is not None:
+            rest_forward, rest_forward_source = stated_rest_forward, "set"
+        else:
+            rest_forward = _infer_rest_forward(rest_left, None if rest_up is None else rest_up.axis)
+            rest_forward_source = "lr_geometry" if rest_left is not None else "default"
     return OrientationReport(
         rest_up=None if rest_up is None else rest_up.axis,
         rest_up_source=None if rest_up is None else rest_up.source,

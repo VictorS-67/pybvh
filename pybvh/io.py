@@ -37,6 +37,7 @@ def read_bvh_file(
     warn_on_world_up_disagreement: bool = True,
     lr_mapping: dict[str, str] | None = None,
     body_anchor: str | None = None,
+    rest_forward: str | None = "auto",
 ) -> Bvh:
     """Parse a BVH motion capture file and return a Bvh object.
 
@@ -78,6 +79,15 @@ def read_bvh_file(
         than the rule, such as on a rig whose chest and hips meet the
         L/R pairs at the same depth. The clip and every clip derived from
         it keep it (see :attr:`Bvh.body_anchor`).
+    rest_forward : str or None, optional
+        The direction the rest pose faces, a signed axis string such as
+        ``"+z"``, stated on the clip as :attr:`Bvh.rest_forward` is set:
+        ``orientation_report.rest_forward_source`` is then ``"set"``.
+        ``"auto"`` (default) or ``None`` reads it from the rest pose. Give
+        it for a skeleton with no left and right joints (a hand alone, a
+        prop), whose rest forward pybvh cannot measure; on a body whose
+        joint names pybvh does not recognise, name a pair in
+        ``lr_mapping`` instead.
 
     Returns
     -------
@@ -96,7 +106,8 @@ def read_bvh_file(
         if the file holds several hierarchies (``ROOT`` blocks): a
         ``Bvh`` is one hierarchy, and the error gives their count. Also
         if ``body_anchor`` names no joint, an end site, or more than one
-        joint (the error of :meth:`Bvh.index`).
+        joint (the error of :meth:`Bvh.index`), or if ``rest_forward`` is
+        not a signed axis string.
 
     Notes
     -----
@@ -179,8 +190,9 @@ def read_bvh_file(
       reads back as the same float.
 
     Values that pybvh infers or that you set (``world_up``,
-    ``lr_mapping``, ``body_anchor``) have nowhere to live in the BVH format. They are
-    lost on write. Re-apply them after reading.
+    ``lr_mapping``, ``body_anchor``, ``rest_forward``) have nowhere to
+    live in the BVH format. They are lost on write. Re-apply them after
+    reading.
     """
     return _bvh_from_parsed(
         _extract_bvh_file_info(filepath),
@@ -189,6 +201,7 @@ def read_bvh_file(
         warn_on_world_up_disagreement=warn_on_world_up_disagreement,
         lr_mapping=lr_mapping,
         body_anchor=body_anchor,
+        rest_forward=rest_forward,
     )
 
 
@@ -256,6 +269,7 @@ def _bvh_from_parsed(
     warn_on_world_up_disagreement: bool = True,
     lr_mapping: dict[str, str] | None = None,
     body_anchor: str | None = None,
+    rest_forward: str | None = "auto",
 ) -> Bvh:
     """The :class:`Bvh` of a parsed file: :func:`read_bvh_file`'s second
     step, after :func:`_extract_bvh_file_info`.
@@ -288,6 +302,7 @@ def _bvh_from_parsed(
         world_up=world_up,
         lr_mapping=lr_mapping,
         body_anchor=body_anchor,
+        rest_forward=rest_forward,
         source_path=str(filepath),
         warn_on_world_up_disagreement=warn_on_world_up_disagreement,
     )

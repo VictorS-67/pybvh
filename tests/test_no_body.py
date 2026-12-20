@@ -178,6 +178,7 @@ HIERARCHY_LEVEL = {
     "change_euler_order": lambda b: b.change_euler_order("XYZ", joint="Hips"),
     "scale": lambda b: b.scale(2.0),
     "extract_joints": lambda b: b.extract_joints([b.root, "Hips", "Spine", "Hips_2"]),
+    "extract_subtree": lambda b: b.extract_subtree("Hips_2"),
     "copy": lambda b: b.copy(),
     "to_rotmat": lambda b: b.to_rotmat(),
     "to_feature_array": lambda b: to_feature_array(b),

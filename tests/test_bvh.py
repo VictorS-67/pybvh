@@ -4724,6 +4724,7 @@ class TestInheritedWorldUp:
     DERIVATIONS = {
         **TestWhatACopyCarries.DERIVATIONS,
         "extract_joints_subset": lambda b: b.extract_joints(["Hips", "Spine", "Spine1"]),
+        "extract_subtree": lambda b: b.extract_subtree("Spine2"),
         "translate_root": lambda b: b.translate_root([1.0, 2.0, 3.0]),
         "add_rotation_noise": lambda b: b.add_rotation_noise(0.01, rng=np.random.default_rng(0)),
         "add_position_noise": lambda b: b.add_position_noise(0.1, rng=np.random.default_rng(0)),

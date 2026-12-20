@@ -465,6 +465,7 @@ SINGLE_CLIP_OPERATIONS = {
     "change_euler_order_inplace": lambda clip, _: clip.change_euler_order("XYZ", inplace=True),
     "from_rotmat_inplace": _from_rotmat_inplace,
     "extract_joints": lambda clip, _: clip.extract_joints(["Hips"]),
+    "extract_subtree": lambda clip, _: clip.extract_subtree("Spine"),
     "node_positions": lambda clip, _: clip.node_positions(),
     "node_positions_first_frame": lambda clip, _: clip.node_positions(frame=0),
     "node_positions_last_frame_centered_first": lambda clip, _: clip.node_positions(

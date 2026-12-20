@@ -40,6 +40,22 @@ The three skeleton operations on one shared scale — scaled to half, retargeted
 
 ![Four skeleton variants drawn at one shared scale: original, half-size scale, a tall clip retargeted to the original proportions, and an 11-joint extraction](../gallery/img/skeleton-ops.png)
 
+To cut one branch out as a clip of its own, use `extract_subtree`:
+
+```python
+torso = bvh.extract_subtree("Spine2")  # Spine2 and every node below it
+```
+
+The joint becomes the root of the new clip, and every node it keeps stays at its world position in every frame. The root's angles are the joint's world rotation, so they go from a rotation matrix to Euler angles and back: the positions equal the source's within float precision, not bit for bit. When the joint is a child of a static root (`CHANNELS 0`), as Blender's exporter writes one, nothing is converted: the joint keeps its own angles, and its position is its own plus the static root's offset.
+
+To keep the chain above the joint as well, pass `keep_ancestors=True`:
+
+```python
+torso_on_hips = bvh.extract_subtree("Spine2", keep_ancestors=True)  # the root to Spine2, and every node below it
+```
+
+The root stays the source's, and every branch beside the chain of ancestors is removed. Nothing is converted, so every kept node's world position is the source's, bit for bit.
+
 ## Frame operations
 
 ```python

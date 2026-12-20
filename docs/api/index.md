@@ -24,7 +24,7 @@ The fastest route from "I want to…" to the exact call. The [Gallery](../galler
 | Stack many clips into one array | `batch_to_numpy(clips, pad=True)` | [`batch.batch_to_numpy`][pybvh.batch.batch_to_numpy] |
 | Smooth / differentiate / FFT a signal | `signal.box_filter_smooth(...)`, `signal.fft_magnitude(...)` | [Signal](signal.md) |
 | Visualize (snapshot, video, interactive) | `bvh.plot_frame()`, `bvh.render("out.mp4")`, `bvh.play()` | [Visualization](bvhplot.md) |
-| Edit the skeleton (retarget, scale, subset) | `bvh.retarget(ref)`, `bvh.extract_joints([...])` | [`Bvh.retarget`][pybvh.bvh.Bvh.retarget] |
+| Edit the skeleton (retarget, scale, subset) | `bvh.retarget(ref)`, `bvh.extract_joints([...])`, `bvh.extract_subtree(joint)` | [`Bvh.retarget`][pybvh.bvh.Bvh.retarget] |
 | Slice / concatenate / resample frames | `bvh[10:50]`, `bvh + other`, `bvh.resample(30)` | [Bvh Class](bvh.md) |
 | Fix the up axis or facing convention | `bvh.reorient_world_up('+z')`, `bvh.reorient_rest_up('+z')` | [`Bvh.reorient_world_up`][pybvh.bvh.Bvh.reorient_world_up] |
 | Round-trip through pandas | `bvh.to_df_dict()` / `pybvh.df_to_bvh(...)` | [Bvh Class](bvh.md) |

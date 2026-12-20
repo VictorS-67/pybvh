@@ -4069,10 +4069,11 @@ class Bvh:
             The result keeps this clip's world up, set or guessed: a new
             skeleton does not change which way is up, so it is not guessed
             again from the new offsets (see :attr:`world_up`). Its rest
-            pose is ``new_skeleton``'s, so it takes ``new_skeleton``'s
-            stated :attr:`rest_up` and :attr:`rest_forward`, or none: this
-            clip's statements describe a rest pose the result no longer
-            has.
+            pose is ``new_skeleton``'s, but for the nodes without a match,
+            which keep their offsets (``strict=False``), so it takes
+            ``new_skeleton``'s stated :attr:`rest_up` and
+            :attr:`rest_forward`, or none: this clip's statements describe
+            a rest pose the result no longer has.
         """
         try:
             new_skel_nodes = new_skeleton.nodes
@@ -4099,8 +4100,9 @@ class Bvh:
 
         target = self._edit_target(inplace)
         target._replace_offsets(offsets, translations=translations)
-        # The result's rest pose is new_skeleton's, so its stated axes are
-        # new_skeleton's: this clip's describe a rest pose it no longer has.
+        # The result's rest pose is new_skeleton's, but for the nodes
+        # without a match, so its stated axes are new_skeleton's: this
+        # clip's describe a rest pose it no longer has.
         target._restate_rest_frame(
             new_skeleton._rest_up_setting, new_skeleton._rest_forward_setting
         )

@@ -192,6 +192,27 @@ class TestAChildThatCannotMove:
             move(clip)
         assert clip == before
 
+    @pytest.mark.parametrize(
+        "operation",
+        [
+            *MOVES.values(),
+            lambda b: b.reorient_rest_up("+z"),
+            lambda b: b.reorient_rest_forward("+x"),
+        ],
+        ids=[*MOVES, "reorient_rest_up", "reorient_rest_forward"],
+    )
+    def test_an_end_site_below_the_static_root_is_named_too(self, operation):
+        # An end site has no position channels either: ik_targets_static_root
+        # with one more child of __0, the end site Marker.
+        source = _ik_targets()
+        table = source.to_node_table()
+        table.append({"name": "Marker", "parent": 0, "offset": [1.0, 0.0, 0.0]})
+        clip = source.copy(nodes=table)
+        before = clip.copy()
+        with pytest.raises(ValueError, match="'Marker' declares no position channels"):
+            operation(clip)
+        assert clip == before
+
     def test_the_message(self, clip):
         with pytest.raises(ValueError) as raised:
             clip.translate_root([1.0, 0.0, 0.0])

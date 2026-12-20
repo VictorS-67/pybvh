@@ -751,9 +751,37 @@ class TestMirrorAlongWorldUpCarriesWorldUp:
 
     def test_a_set_axis_is_reversed_and_stays_set(self, call, inplace):
         bvh = read_bvh_file(EXAMPLE, world_up="+z")
+        floor = bvh.floor_height
         mirrored = _mirror(bvh, call, inplace, lateral="z")
         assert mirrored.world_up == "-z"
         assert mirrored.orientation_report.world_up_source == "set"
+        assert mirrored.floor_height == pytest.approx(-floor)
+
+    def test_a_set_axis_with_no_guess_yet_guesses_from_the_new_frames(self, call, inplace):
+        bvh = read_bvh_file(EXAMPLE, world_up="+z")  # nothing guessed
+        mirrored = _mirror(bvh, call, inplace, lateral="z")
+        mirrored.world_up = "auto"
+        assert mirrored.world_up == "-z"
+        assert mirrored.world_up_inferred == "-z"
+
+    def test_an_inherited_guess_is_reversed_and_stays_inherited(self, call, inplace):
+        sliced = read_bvh_file(EXAMPLE)[5:]  # inherits the guess '+z'
+        assert sliced.orientation_report.world_up_inherited
+        mirrored = _mirror(sliced, call, inplace, lateral="z")
+        assert mirrored.world_up == "-z"
+        report = mirrored.orientation_report
+        assert report.world_up_inherited
+        assert report.world_up_source == "first_frame"
+
+    def test_a_signed_lateral_axis_along_world_up_reverses_it(self, call, inplace):
+        bvh = read_bvh_file(EXAMPLE)  # guesses '+z'
+        mirrored = _mirror(bvh, call, inplace, lateral="-z")
+        assert mirrored.world_up == "-z"
+
+    def test_a_horizontal_world_up_is_reversed_along_its_axis(self, call, inplace):
+        bvh = read_bvh_file(EXAMPLE).reorient_world_up("+x")
+        mirrored = _mirror(bvh, call, inplace, lateral="x")
+        assert mirrored.world_up == "-x"
 
     def test_the_guess_under_a_wrong_set_axis_is_reversed(self, call, inplace):
         # The guess '+z' is made at load, then overridden by a wrong '+x',

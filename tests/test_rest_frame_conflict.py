@@ -242,6 +242,35 @@ class TestTheSettersStayOrderFree:
         assert clip.rest_forward == "+x"
 
 
+class TestCorrectingThePairsResolvesTheConflict:
+    """The conflict read in the report is resolved by the fix it names,
+    correcting lr_mapping: bvh_test1 with '-y' stated, its pairs taken the
+    other way round, gives rest left '+x', so against rest up '+z' it faces
+    '-y', as stated."""
+
+    @staticmethod
+    def _corrected():
+        clip = _body("-y")
+        assert clip.orientation_report.rest_frame_conflict is not None
+        clip.lr_mapping = {
+            right: left for left, right in clip.lr_mapping.items() if left.startswith("Left")
+        }
+        return clip
+
+    def test_the_report_holds_no_conflict(self):
+        report = self._corrected().orientation_report
+        assert report.rest_frame_conflict is None
+        assert (report.rest_left, report.rest_forward) == ("+x", "-y")
+
+    @pytest.mark.parametrize(
+        "call",
+        {**REFUSED, **REFUSED_WITH_PAIRS}.values(),
+        ids={**REFUSED, **REFUSED_WITH_PAIRS},
+    )
+    def test_the_operations_answer(self, call):
+        call(self._corrected())
+
+
 class TestMirrorWithGivenPairs:
     """mirror(lr_mapping=) with its automatic axis reflects across the plane
     of the pairs it is given, so it refuses a stated forward they contradict,

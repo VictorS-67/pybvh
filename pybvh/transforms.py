@@ -1202,12 +1202,6 @@ def mirror(
             f"{num_right}."
         )
 
-    # The frames are reflected along the lateral axis, so world up is too:
-    # reversed when the lateral axis is world up, kept otherwise.
-    reflection = np.eye(3)
-    reflection[lateral_idx, lateral_idx] = -1.0
-    target._carry_world_up(reflection)
-
     # --- Steps 1, 4, 5: Mirror arrays via NumPy-level API ---
     rot_ch = [j.rot_channels for j in joints]
     motion = target._motion_on_skeleton()
@@ -1236,6 +1230,13 @@ def mirror(
     for li, ri in lr_node_pairs:
         offsets[[li, ri]] = offsets[[ri, li]]
     target._replace_offsets(offsets, translations=new_translations)
+
+    # The frames are reflected along the lateral axis, so world up is too:
+    # reversed when the lateral axis is world up, kept otherwise. Last, so
+    # that an edit refused above leaves it as it was.
+    reflection = np.eye(3)
+    reflection[lateral_idx, lateral_idx] = -1.0
+    target._carry_world_up(reflection)
 
     if inplace:
         return None
@@ -1380,7 +1381,6 @@ def reorient_world_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | Non
         return None if inplace else target
 
     R = rotations._axis_aligned_rotation(_axis_to_vector(old_up), _axis_to_vector(new_up))
-    target._carry_world_up(R)
 
     motion = target._motion_on_skeleton()
 
@@ -1405,7 +1405,9 @@ def reorient_world_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | Non
     )
     target._set_motion(joint_angles=angles_copy)
 
-    # 4. Update metadata
+    # 4. Update metadata: world up turns with the frames, last, so that an
+    #    edit refused above leaves it as it was.
+    target._carry_world_up(R)
     target.world_up = new_up
 
     return None if inplace else target

@@ -830,6 +830,30 @@ class TestMirrorAlongWorldUpCarriesWorldUp:
             assert mirrored.world_up == "-z"
 
 
+@pytest.mark.parametrize(
+    "edit",
+    [
+        lambda bvh: bvh.mirror(lateral="z", inplace=True),
+        lambda bvh: bvh.reorient_world_up("+y", inplace=True),
+    ],
+    ids=["mirror", "reorient_world_up"],
+)
+def test_a_refused_edit_in_place_leaves_world_up_as_it_was(edit):
+    # The setters permit root_pos and joint_angles to disagree on frame
+    # count between two assignments; an edit in place refuses such a clip.
+    bvh = read_bvh_file(EXAMPLE, world_up="+z")
+    bvh.joint_angles = bvh.joint_angles[:-1]
+    with pytest.raises(ValueError, match="disagree on frame count"):
+        edit(bvh)
+    assert bvh.world_up == "+z"
+    assert bvh.orientation_report.world_up_source == "set"
+    # The second assignment makes the arrays agree; the frames, untouched,
+    # are guessed to have the axis they had.
+    bvh.root_pos = bvh.root_pos[:-1]
+    bvh.world_up = "auto"
+    assert bvh.world_up == "+z"
+
+
 # ========================================================================
 #  Feature 4: reorient_rest_up
 # ========================================================================

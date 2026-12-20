@@ -749,6 +749,17 @@ def rotate_vertical(
     modified.  Child joints are in parent-local coordinates and are
     unaffected.
 
+    On a static root (``CHANNELS 0``), every tree below the root turns
+    instead, as a root that moves turns: each child of the root takes the
+    vertical turn before its own rotation, and its world position (the
+    static root's offset plus its translation) turns about the pivot; its
+    translation takes the turned position less the static root's offset.
+    The static root stays at its offset with no rotation.
+
+    The turn needs no body, except for ``pivot="anchor"``, but the guess of
+    world up reads the body: on a clip with no body, give ``world_up=`` or
+    set the clip's ``world_up``.
+
     Parameters
     ----------
     bvh : Bvh
@@ -784,8 +795,11 @@ def rotate_vertical(
     Raises
     ------
     ValueError
-        If the root is static (``CHANNELS 0``): it does not move or
-        rotate. If ``pivot="anchor"`` and the clip has no frame, or no
+        If the root is static (``CHANNELS 0``) and a child of it declares
+        no position channels (a joint that declares rotation channels
+        only, or an end site): that child cannot move with the others. The
+        error names it, and an ``inplace=True`` call leaves *bvh*
+        unchanged. If ``pivot="anchor"`` and the clip has no frame, or no
         body (:attr:`~pybvh.Bvh.body_anchor` is ``None``); the error of
         the latter names the candidates.
 
@@ -805,7 +819,7 @@ def rotate_vertical(
     which distribution to draw from is a pipeline's decision, not a
     motion's.
     """
-    bvh._refuse_static_root("rotate_vertical turns the root")
+    tops = _scene_tops(bvh, "rotate_vertical")
     # Read on the clip given, before the copy, whose cache of positions
     # it may reuse.
     kernel_pivot = _bvh_vertical_pivot(bvh, pivot)
@@ -819,17 +833,23 @@ def rotate_vertical(
         axis_str = _validate_axis_string(world_up)
     up_idx, up_sign = _axis_index_sign(axis_str)
 
-    root_order = "".join(target.root.rot_channels)
-    new_angles, new_root_pos = rotate_angles_vertical(
-        target._motion_on_skeleton()["joint_angles"],
-        target.root_pos,
-        angle * up_sign,
-        up_idx,
-        root_order,
-        degrees=degrees,
-        pivot=kernel_pivot,
-    )
-    target._set_motion(root_pos=new_root_pos, joint_angles=new_angles)
+    # Each top joint turns as the kernel turns a root: its own column of
+    # angles, in its own Euler order, and its world position.
+    angles = target._motion_on_skeleton()["joint_angles"].copy()
+    positions = tops.positions(target)
+    orders = target.fk_topology.euler_orders
+    for k, column in enumerate(tops.angle_columns):
+        turned, positions[:, k] = rotate_angles_vertical(
+            angles[:, [column]],
+            positions[:, k],
+            angle * up_sign,
+            up_idx,
+            orders[column],
+            degrees=degrees,
+            pivot=kernel_pivot,
+        )
+        angles[:, column] = turned[:, 0]
+    target._set_motion(joint_angles=angles, **tops.motion_at(target, positions))
 
     if inplace:
         return None
@@ -845,6 +865,10 @@ def random_rotate_vertical(
     rng: np.random.Generator | None = None,
 ) -> Bvh:
     """Rotate motion by a random angle around the vertical axis.
+
+    Draws one angle and applies it with :func:`rotate_vertical`, so on a
+    static root (``CHANNELS 0``) it turns every tree below the root by that
+    angle, and raises as :func:`rotate_vertical` raises.
 
     Parameters
     ----------

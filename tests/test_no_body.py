@@ -114,6 +114,10 @@ BODY_LEVEL = {
     "mirror": lambda b: mirror(b),
     "mirror(lateral='x')": lambda b: mirror(b, lateral="x"),
     "mirror, the pairs of one figure given": lambda b: mirror(b, lr_mapping=FIRST_FIGURE_PAIRS),
+    "rotate_vertical(pivot='anchor')": lambda b: b.rotate_vertical(0.4, pivot="anchor"),
+    "random_rotate_vertical(pivot='anchor')": lambda b: b.random_rotate_vertical(
+        pivot="anchor", rng=np.random.default_rng(0)
+    ),
 }
 
 
@@ -180,6 +184,11 @@ HIERARCHY_LEVEL = {
     "translate_root": lambda b: b.translate_root([1.0, 2.0, 3.0]),
     "random_translate_root": lambda b: b.random_translate_root(rng=np.random.default_rng(0)),
     "add_position_noise": lambda b: b.add_position_noise(0.5, rng=np.random.default_rng(0)),
+    # World up given: its guess reads the body.
+    "rotate_vertical(world_up='+y')": lambda b: b.rotate_vertical(0.4, world_up="+y"),
+    "random_rotate_vertical(world_up='+y')": lambda b: b.random_rotate_vertical(
+        world_up="+y", rng=np.random.default_rng(0)
+    ),
     "extract_joints": lambda b: b.extract_joints([b.root, "Hips", "Spine", "Hips_2"]),
     "extract_subtree": lambda b: b.extract_subtree("Hips_2"),
     "copy": lambda b: b.copy(),
@@ -286,37 +295,17 @@ class TestHierarchyLevelReturns:
 
 
 class TestVerticalTurn:
-    """``rotate_vertical`` is hierarchy-level, but ``pivot="anchor"`` reads the body.
+    """``rotate_vertical`` is hierarchy-level: with world up given, it turns
+    the scene about the origin as about any point."""
 
-    On the root that moves only: a static root refuses ``rotate_vertical``.
-    """
-
-    NAME = "two_figures_moving_root.bvh"
-
-    @pytest.mark.parametrize(
-        "turn",
-        [
-            lambda b: b.rotate_vertical(0.4, world_up="+y", pivot="anchor"),
-            lambda b: b.random_rotate_vertical(
-                world_up="+y", pivot="anchor", rng=np.random.default_rng(0)
-            ),
-        ],
-        ids=["rotate_vertical", "random_rotate_vertical"],
-    )
-    def test_the_anchor_pivot_raises(self, turn):
-        with pytest.raises(ValueError, match="no body") as raised:
-            turn(_read(self.NAME))
-        assert "'Hips'" in str(raised.value)
-        assert "'Hips_2'" in str(raised.value)
-        assert "bvh.body_anchor = " in str(raised.value)
-
-    def test_the_origin_pivot_turns_with_world_up_given(self):
-        clip = _read(self.NAME)
-        hips = clip.node_index["Hips"]
+    @pytest.mark.parametrize("name", TWO_FIGURES)
+    def test_the_origin_pivot_turns_with_world_up_given(self, name):
+        clip = _read(name)
         turned = clip.rotate_vertical(np.pi / 2, world_up="+y", pivot="origin")
         # A quarter turn about +y takes (x, z) to (z, -x).
-        x, y, z = clip.node_positions(frame=0)[hips]
-        np.testing.assert_allclose(turned.node_positions(frame=0)[hips], [z, y, -x], atol=1e-9)
+        for hips in (clip.node_index["Hips"], clip.node_index["Hips_2"]):
+            x, y, z = clip.node_positions(frame=0)[hips]
+            np.testing.assert_allclose(turned.node_positions(frame=0)[hips], [z, y, -x], atol=1e-9)
 
 
 class TestDrawing:

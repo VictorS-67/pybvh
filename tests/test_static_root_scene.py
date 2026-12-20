@@ -59,6 +59,13 @@ MOVES = {
     "transforms.add_position_noise, in place": _in_place(
         transforms.add_position_noise, 2.0, seeded=True
     ),
+    "rotate_vertical": lambda b: b.rotate_vertical(0.7),
+    "rotate_vertical about a point": lambda b: b.rotate_vertical(0.7, pivot=[30.0, 50.0, -20.0]),
+    "random_rotate_vertical": lambda b: b.random_rotate_vertical(rng=np.random.default_rng(7)),
+    "transforms.rotate_vertical, in place": _in_place(transforms.rotate_vertical, 0.7),
+    "transforms.random_rotate_vertical about a point": lambda b: transforms.random_rotate_vertical(
+        b, pivot=[30.0, 50.0, -20.0], rng=np.random.default_rng(7)
+    ),
 }
 
 
@@ -122,6 +129,43 @@ def test_the_static_root_is_written_back_at_its_offset_with_no_channel(static_cl
     move(source.copy()).write(tmp_path / "moved.bvh")
     lines = [line.strip() for line in (tmp_path / "moved.bvh").read_text().splitlines()]
     assert lines[1:5] == ["ROOT __0", "{", f"OFFSET {offset_line}", "CHANNELS 0"]
+
+
+def _turned_in_place(clip, pivot):
+    assert transforms.rotate_vertical(clip, 0.7, pivot=pivot, inplace=True) is None
+    return clip
+
+
+# Each turn about a pivot, as one call on a clip given the pivot.
+TURNS_ABOUT = {
+    "rotate_vertical": lambda b, pivot: b.rotate_vertical(0.7, pivot=pivot),
+    "random_rotate_vertical": lambda b, pivot: b.random_rotate_vertical(
+        pivot=pivot, rng=np.random.default_rng(7)
+    ),
+    "transforms.rotate_vertical, in place": _turned_in_place,
+}
+
+
+@pytest.mark.parametrize("turn", list(TURNS_ABOUT.values()), ids=list(TURNS_ABOUT))
+@pytest.mark.parametrize(("joint", "kept"), TOP_JOINTS.items(), ids=list(TOP_JOINTS))
+def test_the_anchor_pivot_turns_each_tree_about_the_clip_s_body_anchor(
+    static_clip, turn, joint, kept
+):
+    # A cut foot target is its own body anchor, so the cut turns about the
+    # full clip's anchor given as a point: the hips at the first frame, on
+    # the ground. From frame 2 the hips stand 12 from the origin of the
+    # static root, so the origin is not that point.
+    source = static_clip[0][2:]
+    assert source.body_anchor.name == "Hips"
+    assert source.world_up == "+y"
+    hips = source.node_positions(frame=0)[source.node_index["Hips"]]
+    assert np.hypot(hips[0], hips[2]) > 10
+    np.testing.assert_allclose(
+        turn(source.copy(), "anchor").node_positions()[:, list(kept)],
+        turn(source.extract_subtree(joint), [hips[0], 0.0, hips[2]]).node_positions(),
+        rtol=0,
+        atol=1e-12,
+    )
 
 
 def test_no_noise_draws_nothing_and_moves_nothing():

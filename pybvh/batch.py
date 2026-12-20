@@ -350,7 +350,9 @@ def harmonize(
         consistent direction across the dataset. A clip whose
         ``rest_forward`` is the default raises (see Raises); one whose
         ``rest_forward`` you stated is turned from it, and the result
-        states the target.
+        states the target. With ``reference``, state it on
+        ``reference``: the retarget stage gives each clip the stated
+        axes of ``reference``, and drops those of the clip.
     target_euler_order : str or None
         Three-character order like ``'XYZ'`` / ``'ZYX'``. When set,
         clips with any joint whose Euler order differs are re-expressed

@@ -4798,7 +4798,9 @@ class Bvh:
                     chain.append(walker)
                     walker = walker.parent
                 row["parent"] = row_of[id(walker)]
-                row["offset"] = np.sum([link.offset for link in chain], axis=0)
+                # The sums start from -0.0, the identity of float addition:
+                # np.sum's default start, 0.0, turns a -0.0 into 0.0.
+                row["offset"] = np.sum([link.offset for link in chain], axis=0, initial=-0.0)
                 if any(_is_translating_joint(link) for link in chain):
                     row["pos_channels"] = ["X", "Y", "Z"]
                     new_translations.append(
@@ -4810,6 +4812,7 @@ class Bvh:
                                 for link in chain
                             ],
                             axis=0,
+                            initial=-0.0,
                         )
                     )
             row["rot_channels"] = node.rot_channels  # type: ignore[attr-defined]

@@ -5146,6 +5146,53 @@ class TestResampleExtreme:
 class TestExtractJointsStress:
     """Stress tests for extract_joints."""
 
+    def test_keeping_every_joint_keeps_each_offset_and_its_sign(self, tmp_path):
+        # The walk declares -0.0 offsets ("OFFSET 4.92383 -0.00000 0.00000"):
+        # a kept joint whose parent is kept keeps its offset as it is.
+        walk = read_bvh_file(Path(__file__).parent.parent / "bvh_data" / "cmu_12_01_walk.bvh")
+        joints = [node for node in walk.nodes if not node.is_end_site()]
+        result = walk.extract_joints(joints)
+        assert any(((node.offset == 0) & np.signbit(node.offset)).any() for node in walk.nodes)
+        for source_row, result_row in zip(
+            walk.to_node_table(), result.to_node_table(), strict=True
+        ):
+            assert {k: v for k, v in result_row.items() if k != "offset"} == {
+                k: v for k, v in source_row.items() if k != "offset"
+            }
+            np.testing.assert_array_equal(result_row["offset"], source_row["offset"])
+            np.testing.assert_array_equal(
+                np.signbit(result_row["offset"]),
+                np.signbit(source_row["offset"]),
+                err_msg=source_row["name"],
+            )
+        walk.write(tmp_path / "source.bvh")
+        result.write(tmp_path / "result.bvh")
+
+        def offset_lines(path):
+            return [line for line in path.read_text().splitlines() if "OFFSET" in line]
+
+        assert offset_lines(tmp_path / "result.bvh") == offset_lines(tmp_path / "source.bvh")
+
+    def test_a_removed_ancestor_sums_its_offset_into_the_kept_joint_sign_included(self):
+        # Hips -> Spine (removed) -> Chest: Chest takes Spine's offset plus
+        # its own, and -0.0 + -0.0 is -0.0.
+        table = [
+            {"name": "Hips", "parent": None, "offset": [0, 0, 0], "pos_channels": "XYZ"},
+            {"name": "Spine", "parent": 0, "offset": [1.0, -0.0, 2.0]},
+            {"name": "Chest", "parent": 1, "offset": [3.0, -0.0, -0.0]},
+            {"parent": 2, "offset": [0, 1, 0]},
+        ]
+        for row in table[:3]:
+            row["rot_channels"] = "ZYX"
+        clip = Bvh(
+            nodes=nodes_from_table(table),
+            root_pos=np.zeros((2, 3)),
+            joint_angles=np.zeros((2, 3, 3)),
+        )
+        chest = clip.extract_joints(["Hips", "Chest"]).nodes[1]
+        np.testing.assert_array_equal(chest.offset, [4.0, 0.0, 2.0])
+        np.testing.assert_array_equal(np.signbit(chest.offset), [False, True, False])
+
     def test_extract_single_chain(self, bvh_example):
         """Keep root + Spine + Spine1 + Spine2 chain only."""
         keep = ["Hips", "Spine", "Spine1", "Spine2"]

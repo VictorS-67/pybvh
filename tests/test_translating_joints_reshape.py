@@ -92,6 +92,38 @@ class TestExtractJoints:
         np.testing.assert_array_equal(extracted.joint_translations, clip.joint_translations)
         _assert_kept_positions_equal(clip, extracted, kept)
 
+    def test_a_kept_translating_joint_keeps_the_sign_of_a_zero_translation(self):
+        clip = _chain_clip(still=())
+        translations = clip.joint_translations.copy()
+        translations[0, 1] = [-0.0, -0.0, -0.0]
+        clip.joint_translations = translations
+        extracted = clip.extract_joints(["Reference", "Hips", "Spine", "Chest"])
+        np.testing.assert_array_equal(extracted.joint_translations, clip.joint_translations)
+        np.testing.assert_array_equal(
+            np.signbit(extracted.joint_translations), np.signbit(clip.joint_translations)
+        )
+
+    def test_a_removed_translating_joint_keeps_the_sign_of_a_zero_sum(self):
+        # Hips goes: Spine's translation is the Hips' translation plus
+        # Spine's offset, and -0.0 + -0.0 is -0.0.
+        table = _chain_table()
+        table[2]["offset"] = [-0.0, 10, 1]
+        clip = _chain_clip(still=("Hips",))
+        clip = Bvh(
+            nodes=nodes_from_table(table),
+            root_pos=clip.root_pos,
+            joint_angles=clip.joint_angles,
+            joint_translations=clip.joint_translations,
+            frame_time=0.1,
+            world_up="+y",
+        )
+        translations = clip.joint_translations.copy()
+        translations[0, 0, 0] = -0.0
+        clip.joint_translations = translations
+        extracted = clip.extract_joints(["Reference", "Spine", "Chest", "Neck"])
+        assert extracted.joint_translations[0, 0, 0] == 0.0
+        assert np.signbit(extracted.joint_translations[0, 0, 0])
+
     def test_a_removed_translating_joint_moves_its_kept_descendant(self):
         # Hips translates and goes: Spine, below it, takes over its
         # translation plus its own offset, per frame.

@@ -6180,6 +6180,9 @@ class TestHarmonizeRefusesADefaultRestForward:
     """The rest-forward stage raises as reorient_rest_forward raises on a
     clip whose rest forward is the default (#234)."""
 
+    @pytest.mark.parametrize(
+        "with_reference", [False, True], ids=["no reference", "the clip as reference"]
+    )
     @pytest.mark.parametrize("on_incompatible", ["drop", "raise"])
     @pytest.mark.parametrize("target", ["default", "other"])
     @pytest.mark.parametrize(
@@ -6187,15 +6190,20 @@ class TestHarmonizeRefusesADefaultRestForward:
         NO_PAIR_CLIPS.values(),
         ids=NO_PAIR_CLIPS,
     )
-    def test_a_default_rest_forward_raises(self, make, default, other, target, on_incompatible):
+    def test_a_default_rest_forward_raises(
+        self, make, default, other, target, on_incompatible, with_reference
+    ):
         from pybvh.batch import harmonize
 
         clip = make()
+        # A reference of the clip's own topology keeps it, so it reaches the
+        # stage: a dropped clip would raise nothing, and warn.
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             with pytest.raises(ValueError, match="finds none"):
                 harmonize(
                     [clip],
+                    reference=clip if with_reference else None,
                     target_rest_forward=default if target == "default" else other,
                     on_incompatible=on_incompatible,
                 )

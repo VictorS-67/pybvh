@@ -912,6 +912,17 @@ class TestReorientRestForwardRefusesADefault:
         assert 'bvh.lr_mapping = {"LeftArm": "RightArm"}' in str(raised.value)
         assert "cannot be turned yet" in str(raised.value)
 
+    def test_pairs_outside_the_body_are_no_pair_in_the_body(self):
+        # The two IK targets hang from the static root beside the hips'
+        # tree: with the body anchor at the hips and only them named, the
+        # mapping holds a pair and the body none.
+        clip = read_bvh_file(BVH_DIR / "synthetic" / "ik_targets_static_root.bvh")
+        clip.body_anchor = "Hips"
+        clip.lr_mapping = {"LeftFootIK": "RightFootIK"}
+        assert clip.orientation_report.rest_forward_source == "default"
+        with pytest.raises(ValueError, match="finds none"):
+            clip.reorient_rest_forward("+x")
+
     @pytest.mark.parametrize("call", REST_FORWARD_CALLS.values(), ids=REST_FORWARD_CALLS)
     @pytest.mark.parametrize("target", ["+z", "+x"])
     @pytest.mark.parametrize(

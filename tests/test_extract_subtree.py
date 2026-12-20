@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 from six_channel_fixtures import blender_style_text
 
-from pybvh import Bvh, nodes_from_table, read_bvh_file
+from pybvh import Bvh, nodes_from_table, read_bvh_file, rotations
 
 BVH_DATA = Path(__file__).resolve().parent.parent / "bvh_data"
 
@@ -114,6 +114,55 @@ def test_the_joint_s_translation_goes_to_the_root_and_its_descendants_keep_their
     np.testing.assert_array_equal(
         subtree.root_pos, source.node_positions()[:, source.index("LeftShoulder", space="node")]
     )
+
+
+BUNDLED_CLIPS = sorted(
+    str(path.relative_to(BVH_DATA))
+    for path in [*BVH_DATA.glob("*.bvh"), *(BVH_DATA / "synthetic").glob("*.bvh")]
+)
+
+
+@pytest.mark.parametrize("file", BUNDLED_CLIPS)
+def test_every_cut_of_a_bundled_clip_keeps_every_node_at_its_world_position(file):
+    # Every joint of every bundled and synthetic clip, the root and the joints
+    # of a static root's trees included, so that the docstring's "within 1e-9
+    # on the bundled clips" holds for each of them.
+    source = read_bvh_file(BVH_DATA / file)
+    positions = source.node_positions()
+    for start, node in enumerate(source.nodes):
+        if node.is_end_site():
+            continue
+        subtree = source.extract_subtree(node)
+        kept = [source.nodes.index(n) for n in source.nodes[start:] if _is_below(n, node)]
+        np.testing.assert_allclose(
+            subtree.node_positions(), positions[:, kept], rtol=0, atol=1e-9, err_msg=node.name
+        )
+
+
+def _is_below(node, joint):
+    """Whether ``node`` is ``joint`` or one of its descendants."""
+    while node is not None:
+        if node is joint:
+            return True
+        node = node.parent
+    return False
+
+
+def test_the_new_root_s_angles_are_the_canonical_branch_frame_by_frame():
+    # The world rotation of Spine in bvh_test1 crosses the branch's edge: its
+    # angles jump by more than pi between two frames. Unwrapped angles would
+    # leave [-pi, pi]; the other branch would put the middle angle outside
+    # [-pi/2, pi/2]. Each frame's angles are the ones rotmat_to_euler gives
+    # back for their own rotation.
+    source = read_bvh_file(BVH_DATA / "bvh_test1.bvh")
+    subtree = source.extract_subtree("Spine")
+    angles = subtree.joint_angles[:, 0]
+    order = subtree.euler_orders[0]
+    assert np.abs(np.diff(angles, axis=0)).max() > np.pi
+    assert np.abs(angles).max() <= np.pi + 1e-12
+    assert np.abs(angles[:, 1]).max() <= np.pi / 2 + 1e-12
+    again = rotations.rotmat_to_euler(rotations.euler_to_rotmat(angles, order), order)
+    np.testing.assert_allclose((again - angles + np.pi) % (2 * np.pi) - np.pi, 0, rtol=0, atol=1e-9)
 
 
 class TestTheRoot:

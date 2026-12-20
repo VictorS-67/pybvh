@@ -757,11 +757,16 @@ class TestMirrorAlongWorldUpCarriesWorldUp:
         assert mirrored.orientation_report.world_up_source == "set"
         assert mirrored.floor_height == pytest.approx(-floor)
 
-    def test_a_set_axis_with_no_guess_yet_guesses_from_the_new_frames(self, call, inplace):
+    def test_a_set_axis_with_no_guess_yet_guesses_from_the_new_frames(
+        self, call, inplace, computations
+    ):
         bvh = read_bvh_file(EXAMPLE, world_up="+z")  # nothing guessed
+        guesses = computations.world_up
         mirrored = _mirror(bvh, call, inplace, lateral="z")
+        assert computations.world_up == guesses
         mirrored.world_up = "auto"
         assert mirrored.world_up == "-z"
+        assert computations.world_up == guesses + 1
         assert mirrored.world_up_inferred == "-z"
 
     def test_an_inherited_guess_is_reversed_and_stays_inherited(self, call, inplace):
@@ -818,6 +823,21 @@ class TestMirrorAlongWorldUpCarriesWorldUp:
         mirrored = _mirror(bvh, call, inplace, lateral="z")
         assert mirrored.world_up == "-z"
         assert computations.world_up == guesses
+
+    def test_a_clip_with_no_frames_guesses_from_the_mirrored_clip(
+        self, call, inplace, computations
+    ):
+        # A skeleton-only clip with no world up set has guessed nothing;
+        # its rest pose stands along '+z', the axis its guess will read.
+        skeleton = Bvh(nodes=read_bvh_file(EXAMPLE).nodes)
+        guesses = computations.world_up
+        mirrored = _mirror(skeleton, call, inplace, lateral="z")
+        assert computations.world_up == guesses
+        assert mirrored.world_up == "-z"
+        assert computations.world_up == guesses + 1
+        report = mirrored.orientation_report
+        assert report.world_up_source == "rest_up"
+        assert not report.world_up_inherited
 
     def test_a_guess_that_warned_does_not_warn_again(self, call, inplace):
         # bvh_test3's frame 0 ('+z') and rest pose ('+y') disagree: the

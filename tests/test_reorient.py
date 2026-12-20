@@ -748,6 +748,10 @@ class TestMirrorAlongWorldUpCarriesWorldUp:
         assert report.world_up_inherited is not inplace
         # The floor of the source, reflected through the plane z = 0.
         assert mirrored.floor_height == pytest.approx(-floor)
+        if not inplace:  # the source keeps its own guess
+            assert bvh.world_up == "+z"
+            assert bvh.orientation_report.world_up_source == "first_frame"
+            assert not bvh.orientation_report.world_up_inherited
 
     def test_a_set_axis_is_reversed_and_stays_set(self, call, inplace):
         bvh = read_bvh_file(EXAMPLE, world_up="+z")
@@ -756,6 +760,9 @@ class TestMirrorAlongWorldUpCarriesWorldUp:
         assert mirrored.world_up == "-z"
         assert mirrored.orientation_report.world_up_source == "set"
         assert mirrored.floor_height == pytest.approx(-floor)
+        if not inplace:  # the source keeps its set axis
+            assert bvh.world_up == "+z"
+            assert bvh.orientation_report.world_up_source == "set"
 
     def test_a_set_axis_with_no_guess_yet_guesses_from_the_new_frames(
         self, call, inplace, computations
@@ -777,6 +784,10 @@ class TestMirrorAlongWorldUpCarriesWorldUp:
         report = mirrored.orientation_report
         assert report.world_up_inherited
         assert report.world_up_source == "first_frame"
+        if not inplace:  # the source keeps its inherited guess
+            assert sliced.world_up == "+z"
+            assert sliced.orientation_report.world_up_inherited
+            assert sliced.orientation_report.world_up_source == "first_frame"
 
     def test_a_signed_lateral_axis_along_world_up_reverses_it(self, call, inplace):
         bvh = read_bvh_file(EXAMPLE)  # guesses '+z'

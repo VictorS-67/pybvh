@@ -1686,11 +1686,11 @@ class Bvh:
         axis-aligned orthogonal map (a rotation or a reflection) an edit
         applies to the whole scene.
 
-        The edit maps every frame and offset by ``scene_map``, so the axis
-        guessed before is, exactly, the axis those frames would be guessed
-        to have now; mapping it keeps the guess made once (ADR 0003,
-        decision 3), and the guess :attr:`world_up` warned about is mapped
-        with it, so the mapped guess does not warn again. A set axis is
+        The edit maps every frame and offset by ``scene_map``, so mapping
+        the guess moves it with the frames it was made on, and the guess
+        made once stays the clip's answer (ADR 0003, decision 3); the guess
+        :attr:`world_up` warned about is mapped with it, so the mapped
+        guess does not warn again. A set axis is
         the user's statement about the frames, so it is mapped too and
         stays set. A clip that has guessed nothing is left to guess from
         its new frames.

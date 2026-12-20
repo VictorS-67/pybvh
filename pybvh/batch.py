@@ -434,15 +434,11 @@ def harmonize(
             b = b.reorient_rest_up(target_rest_up)
             stages["rest_up"] = f"{old_rest_up}→{target_rest_up}"
         if target_rest_forward is not None:
-            # Read from the report, not rest_forward, so a default is not
-            # compared with the target (with its warning) but refused by
-            # the operation, the default axis included.
-            orientation = b._body_orientation()
-            old_rest_forward = orientation.rest_forward
-            if (
-                orientation.rest_forward_source == "default"
-                or old_rest_forward != target_rest_forward
-            ):
+            # rest_forward is read only with L/R geometry, where it does not
+            # warn; without it, reorient_rest_forward refuses the clip, the
+            # default axis included.
+            old_rest_forward = b.rest_forward if b.has_lr_geometry else None
+            if old_rest_forward != target_rest_forward:
                 b = b.reorient_rest_forward(target_rest_forward)
                 stages["rest_forward"] = f"{old_rest_forward}→{target_rest_forward}"
         if target_euler_order is not None:

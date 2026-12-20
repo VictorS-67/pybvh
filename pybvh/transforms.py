@@ -810,10 +810,10 @@ def rotate_vertical(
     The pivot moves only the root trajectory (on a static root, each child's
     translations) — the root's world rotation, and every child joint's
     parent-local angles, are identical for any pivot. Equivalently,
-    ``pivot="anchor"`` is *center on the first-frame body anchor in the ground
-    plane → rotate about the origin → un-center*: a pipeline that already
-    centers its clips gets turn-in-place from the default and needs no
-    ``pivot=`` at all.
+    ``pivot="anchor"`` is *center on the first-frame body anchor in the plane
+    perpendicular to the up axis of the turn → rotate about the origin →
+    un-center*: a pipeline that already centers its clips gets turn-in-place
+    from the default and needs no ``pivot=`` at all.
 
 
     Randomized pivots are deliberately not offered here (unlike

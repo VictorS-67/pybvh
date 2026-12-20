@@ -73,7 +73,7 @@ bvh_turned = transforms.rotate_vertical(bvh, np.pi / 2, pivot=[100, 0, -50])  # 
 
 `pivot="anchor"` is the position of the body anchor (`bvh.body_anchor`) at the first frame, projected to the plane perpendicular to the up axis of the turn: under the clip's own world up, the point that `node_positions(centered="first_ground")` subtracts; with another `world_up=`, the projection along that axis. On a clip whose body anchor is its root, it is the first frame's root position. On a clip with no body, `pivot="anchor"` raises a `ValueError` that names the candidates for the body anchor. pybvh reads only the two horizontal components of an explicit point, because every point on a vertical line spans the same rotation axis. So the choice never alters heights. It never alters joint angles either: the pivot moves the root trajectory and nothing else. On a static root, the root's children turn in its place, and the pivot moves their translations (see "Under a static root" below).
 
-Equivalently, `pivot="anchor"` is *center on the first-frame body anchor in the ground plane → rotate about the origin → un-center*. So a pipeline that already centers its clips gets turn-in-place from the default, and it needs no `pivot=`.
+Equivalently, `pivot="anchor"` is *center on the first-frame body anchor in the plane perpendicular to the up axis of the turn → rotate about the origin → un-center*. So a pipeline that already centers its clips gets turn-in-place from the default, and it needs no `pivot=`.
 
 ### Speed perturbation
 

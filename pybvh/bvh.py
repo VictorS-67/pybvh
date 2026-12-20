@@ -2756,7 +2756,9 @@ class Bvh:
         axes. See :meth:`facing_frame` for the continuous per-frame
         basis as unit vectors, and for the fallback when the frame's
         left/right axis cannot be read (the body's heading at that
-        frame, then a house default, which warns).
+        frame, then a house default, which warns). On a skeleton with no
+        L/R pairs and a stated :attr:`rest_forward`, every frame takes
+        the body's heading.
 
         Parameters
         ----------
@@ -2795,7 +2797,9 @@ class Bvh:
         for the continuous per-frame basis as unit vectors, and its
         fallback. The label is ``world_up × forward_at(frame)``, so it is
         never world up itself, even on a frame whose left/right axis is
-        vertical.
+        vertical. On a skeleton with no L/R pairs and a stated
+        :attr:`rest_forward`, every frame takes the body's heading, as
+        :meth:`forward_at` does.
 
         Parameters
         ----------
@@ -2837,9 +2841,11 @@ class Bvh:
         """The facing chain on *coords*, whose rows are the clip's *frames*.
 
         Gathers the chain's inputs (the facing L/R pairs, world up and,
-        when rest forward is measured, the body anchor's world rotation at
-        *frames*, for the heading),
-        runs it, and warns when a row carries the house default. With
+        when rest forward is measured or stated, the body anchor's world
+        rotation at *frames*, for the heading),
+        runs it, and warns when a row carries the house default: the
+        warning names the skeleton only when it has no pairs and no
+        heading stands in, and names the rows otherwise. With
         *frames* ``None`` the rows are a pose with no clip frame, and the
         heading stage is skipped. Returns ``(forward, left, up, valid)``.
         """
@@ -2847,15 +2853,14 @@ class Bvh:
         report = self._body_orientation()
         lr_pairs = self._facing_lr_pairs()
         anchor_rotmats = rest_forward = None
-        if frames is not None and lr_pairs.shape[0] > 0:
-            if report.rest_forward_source == "lr_geometry":
-                rest_forward = report.rest_forward
-                anchor_rotmats = self._body_anchor_rotmats(frames)
+        if frames is not None and report.rest_forward_source != "default":
+            rest_forward = report.rest_forward
+            anchor_rotmats = self._body_anchor_rotmats(frames)
         forward, left, up, valid, defaulted = _facing_basis(
             coords, lr_pairs, world_up, anchor_rotmats, rest_forward
         )
         if defaulted.any():
-            if lr_pairs.shape[0] == 0:
+            if lr_pairs.shape[0] == 0 and report.rest_forward_source == "default":
                 _warn_facing_defaulted_no_pairs(world_up)
             elif frames is None:
                 _warn_facing_defaulted_on_pose(world_up)

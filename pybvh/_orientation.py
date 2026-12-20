@@ -1785,8 +1785,8 @@ def _facing_basis(
     rest_forward : str, optional
         The direction the rest pose faces, read with *anchor_rotmats* into
         the heading (:func:`_heading_units`). Pass it only
-        when it is measured: the heading of a defaulted rest forward is
-        no measurement either. Without both, the heading stage is
+        when it is measured or stated: the heading of a defaulted rest
+        forward is no measurement either. Without both, the heading stage is
         skipped.
 
     Returns
@@ -1875,7 +1875,7 @@ def _warn_rows_facing_defaulted(world_up: str, where: str) -> None:
     fallback = _FALLBACK_FORWARD[world_up[1]]
     warnings.warn(
         f"{where}, the facing direction cannot be measured: the left/right "
-        f"joints give no direction on the ground (they line up with "
+        f"joints give no direction on the ground (there are none, or they line up with "
         f"world_up={world_up!r}, a body on its side, or coincide), and the "
         f"body's heading cannot stand in (it lies along world_up too, or "
         f"rest_forward is itself a default). Falling back to {fallback!r}, "

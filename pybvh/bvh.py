@@ -1408,8 +1408,9 @@ class Bvh:
 
         The node hierarchy, ``root_pos``, ``joint_angles`` and
         ``joint_translations``, ``frame_time``, ``source_path``, a manual
-        ``world_up``, the warn preference, a user-set L/R mapping and a
-        set :attr:`body_anchor` are copied. Editing either
+        ``world_up``, the warn preference, a user-set L/R mapping, a
+        set :attr:`body_anchor` and a stated :attr:`rest_forward` are
+        copied. Editing either
         clip afterwards, its arrays or its nodes, never affects the other.
         A guessed world up is inherited (see :attr:`world_up`). Values the
         clip computes from these (forward-kinematics positions, the floor

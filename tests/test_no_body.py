@@ -118,6 +118,8 @@ BODY_LEVEL = {
     "random_rotate_vertical(pivot='anchor')": lambda b: b.random_rotate_vertical(
         pivot="anchor", rng=np.random.default_rng(0)
     ),
+    "reorient_rest_up": lambda b: b.reorient_rest_up("+z"),
+    "reorient_rest_forward": lambda b: b.reorient_rest_forward("+x"),
 }
 
 

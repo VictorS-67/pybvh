@@ -2057,7 +2057,7 @@ class Bvh:
     def rest_forward_axis(self) -> Axis:
         """:attr:`rest_forward` parsed into numeric form — ``Axis(index, sign, vector)``.
 
-        Never ``None``: :attr:`rest_forward` always resolves, because it falls back to an arbitrary-but-stable axis perpendicular to :attr:`rest_up` when the skeleton carries no usable L/R geometry. That fallback is indistinguishable here from a measured result; ``orientation_report.rest_forward_source == "default"`` tells them apart.
+        Never ``None``: :attr:`rest_forward` resolves where it does not raise (a clip with no body, or a stated axis pybvh cannot honour), because it falls back to an arbitrary-but-stable axis perpendicular to :attr:`rest_up` when the skeleton carries no usable L/R geometry. That fallback is indistinguishable here from a measured result; ``orientation_report.rest_forward_source == "default"`` tells them apart.
 
         See Also
         --------
@@ -2142,8 +2142,8 @@ class Bvh:
         Whether :attr:`rest_up`, :attr:`rest_forward` and
         :attr:`world_up` were set, measured or defaulted, and how, with
         the rest pose's left and the source of the L/R mapping; see
-        :class:`~pybvh.OrientationReport` for each field. Those members
-        always answer, a default included, so their return value alone
+        :class:`~pybvh.OrientationReport` for each field. Where those
+        members answer, a default included, their return value alone
         cannot say which it was: this can.
 
         Read without a warning: a warning about a default fires when the

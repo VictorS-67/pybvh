@@ -198,7 +198,7 @@ The override is a set axis. So it propagates to every clip derived from this one
 
 ## The orientation report
 
-`world_up`, `rest_up` and `rest_forward` always answer, with a default if need be. So their value alone cannot say whether it was measured. `bvh.orientation_report` can say it. It returns a frozen `OrientationReport`, which holds each clip-level orientation fact beside how it was obtained.
+`world_up`, `rest_up` and `rest_forward` answer with a default if need be. `rest_forward` raises on an axis you stated that pybvh cannot honour ([below](#when-pybvh-cannot-honour-a-stated-rest-forward)). So their value alone cannot say whether it was measured. `bvh.orientation_report` can say it. It returns a frozen `OrientationReport`, which holds each clip-level orientation fact beside how it was obtained.
 
 ```python
 report = b3.orientation_report

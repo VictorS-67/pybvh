@@ -1440,7 +1440,9 @@ class OrientationReport:
     members of the same names return; each ``*_source`` says whether the
     value was set, measured or defaulted, and how, so a default never
     passes for a measurement (``rest_forward`` and ``world_up`` always
-    answer, whatever the clip carries, on a clip with a body). Frozen: a
+    answer, whatever the clip carries, on a clip with a body, but for a
+    stated ``rest_forward`` pybvh cannot honour, which
+    ``rest_frame_conflict`` records). Frozen: a
     clip's report is replaced, never edited, when what it was read from
     changes.
 

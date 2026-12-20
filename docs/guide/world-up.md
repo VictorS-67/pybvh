@@ -362,7 +362,7 @@ hand.orientation_report.rest_forward_source   # 'default' ('+y')
 hand.rest_up = "+z"
 hand.rest_forward = "+x"
 hand.orientation_report.rest_forward_source   # 'set'
-hand.reorient_rest_forward("-x")              # turns the rest pose; rest_forward is then '-x', still 'set'
+hand = hand.reorient_rest_forward("-x")       # turns the rest pose; rest_forward is then '-x', still 'set'
 
 hand = pybvh.read_bvh_file("hand.bvh", rest_up="+z", rest_forward="+x")   # the same, at load
 ```

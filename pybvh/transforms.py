@@ -1435,9 +1435,10 @@ def _measured_rest_forward(bvh: Bvh) -> str:
         )
     raise ValueError(
         f"reorient_rest_forward cannot turn this clip: the left/right pairs of its "
-        f"body give no left, as their left-minus-right spread lies along rest up "
-        f"{report.rest_up!r}, {default_note}. Check `bvh.rest_up` (`reorient_rest_up` "
-        f"turns it), or name other pairs with `bvh.lr_mapping`."
+        f"body give no left once the part of their left-minus-right spread along "
+        f"rest up {report.rest_up!r} is removed (it lies along rest up, or cancels), "
+        f"{default_note}. Check `bvh.rest_up` (`reorient_rest_up` turns it), or name "
+        f"other pairs with `bvh.lr_mapping`."
     )
 
 
@@ -1565,7 +1566,8 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
         names its cause: the body holds no L/R pair (none found,
         ``lr_mapping`` is ``None``, or its pairs lie outside the body),
         which one pair named in ``lr_mapping`` fixes; or the pairs of the
-        body give no rest left, as their spread lies along ``rest_up``.
+        body give no rest left once the part of their spread along
+        ``rest_up`` is removed (it lies along ``rest_up``, or cancels).
         This refusal comes after the errors above, and the clip is left
         unchanged.
     """

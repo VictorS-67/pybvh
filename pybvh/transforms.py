@@ -523,7 +523,9 @@ def rotate_angles_vertical(
         ``(3,)`` point turns about a fixed landmark. Only the two
         horizontal components are read — every point on a vertical line
         spans the same rotation axis — so ``"root"`` is equivalently the
-        first-frame root projected to the ground plane.
+        first-frame root projected to the ground plane. The Bvh-level
+        :func:`rotate_vertical` takes ``"anchor"``, the body anchor's
+        point, in place of ``"root"``.
 
     Returns
     -------
@@ -573,6 +575,28 @@ def rotate_angles_vertical(
 # =========================================================================
 
 
+def _bvh_vertical_pivot(bvh: Bvh, pivot: str | npt.ArrayLike) -> str | npt.ArrayLike:
+    """Resolve the ``pivot=`` of :func:`rotate_vertical` to one that
+    :func:`rotate_angles_vertical` takes.
+
+    ``"anchor"`` becomes the body anchor's world position at frame 0; the
+    kernel drops its up component, as from every point. ``"origin"`` and
+    an explicit point pass through, and the kernel checks the point's
+    shape. The kernel's own ``"root"`` is not a pivot of the clip.
+    """
+    if not isinstance(pivot, str):
+        return pivot
+    if pivot == "origin":
+        return pivot
+    if pivot != "anchor":
+        raise ValueError(f"pivot must be 'origin', 'anchor', or a (3,) point, got {pivot!r}")
+    if bvh.frame_count == 0:
+        raise ValueError(
+            "pivot='anchor' needs at least one frame to read the body anchor's position from"
+        )
+    return bvh._body_anchor_positions()[0]
+
+
 @overload
 def rotate_vertical(
     bvh: Bvh,
@@ -617,17 +641,20 @@ def rotate_vertical(
         Signed axis string (e.g. ``'+y'``).  Auto-detected if None.
     degrees : bool, optional
         If True, interpret ``angle`` in degrees. Default False (radians).
-    pivot : {"origin", "root"} or array-like of shape (3,), optional
+    pivot : {"origin", "anchor"} or array-like of shape (3,), optional
         World-space point the motion turns about. Default ``"origin"``,
         the world origin: a character standing away from it sweeps
         through space along an arc rather than turning where it stands.
-        ``"root"`` is that turn-in-place — it pivots about the first
-        frame's root position, projected to the ground plane. An
-        explicit ``(3,)`` point pivots about a fixed landmark (a dataset
-        capture centre, a stage mark). Only the two horizontal
-        components of a point are read: every point on a vertical line
-        spans the same rotation axis, so the up-axis component is
-        dropped and heights come through untouched.
+        ``"anchor"`` is that turn-in-place — it pivots about the
+        :attr:`~pybvh.Bvh.body_anchor`'s position at the first frame,
+        projected to the ground plane: the point that
+        ``node_positions(centered="first_ground")`` subtracts. On a clip
+        whose body anchor is its root, that is the first frame's root
+        position. An explicit ``(3,)`` point pivots about a fixed
+        landmark (a dataset capture centre, a stage mark). Only the two
+        horizontal components of a point are read: every point on a
+        vertical line spans the same rotation axis, so the up-axis
+        component is dropped and heights come through untouched.
     inplace : bool, optional
         If True, modify *bvh* and return None.
 
@@ -639,16 +666,18 @@ def rotate_vertical(
     ------
     ValueError
         If the root is static (``CHANNELS 0``): it does not move or
-        rotate.
+        rotate. If ``pivot="anchor"`` and the clip has no frame, or no
+        body (:attr:`~pybvh.Bvh.body_anchor` is ``None``); the error of
+        the latter names the candidates.
 
     Notes
     -----
     The pivot moves only the root trajectory — the root's world
     rotation, and every child joint's parent-local angles, are identical
-    for any pivot. Equivalently, ``pivot="root"`` is *center on the
-    first-frame root → rotate about the origin → un-center*: a pipeline
-    that already centers its clips gets turn-in-place from the default
-    and needs no ``pivot=`` at all.
+    for any pivot. Equivalently, ``pivot="anchor"`` is *center on the
+    first-frame body anchor in the ground plane → rotate about the
+    origin → un-center*: a pipeline that already centers its clips gets
+    turn-in-place from the default and needs no ``pivot=`` at all.
 
     Randomized pivots are deliberately not offered here (unlike
     ``angle``, which has :func:`random_rotate_vertical`). A random pivot
@@ -658,6 +687,9 @@ def rotate_vertical(
     motion's.
     """
     bvh._refuse_static_root("rotate_vertical turns the root")
+    # Read on the clip given, before the copy, whose cache of positions
+    # it may reuse.
+    kernel_pivot = _bvh_vertical_pivot(bvh, pivot)
     target = bvh if inplace else bvh.copy()
 
     # Determine up axis — use the Bvh's world_up property so manual
@@ -676,7 +708,7 @@ def rotate_vertical(
         up_idx,
         root_order,
         degrees=degrees,
-        pivot=pivot,
+        pivot=kernel_pivot,
     )
     target._set_motion(root_pos=new_root_pos, joint_angles=new_angles)
 
@@ -707,7 +739,7 @@ def random_rotate_vertical(
     degrees : bool, optional
         If True, interpret ``angle_range`` in degrees. Default False
         (radians).
-    pivot : {"origin", "root"} or array-like of shape (3,), optional
+    pivot : {"origin", "anchor"} or array-like of shape (3,), optional
         World-space point to turn about, as in :func:`rotate_vertical`.
         Only the *angle* is random; the pivot is fixed for the call.
     rng : numpy.random.Generator or None

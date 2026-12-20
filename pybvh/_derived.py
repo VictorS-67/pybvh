@@ -236,10 +236,11 @@ class DerivedState:
 
     def rest_frame_carried(self) -> None:
         """An edit that turns the rest pose carried the stated rest up and
-        rest forward with it, or one that replaces the rest pose
-        (``retarget``) gave the clip those of the new one. Unlike the
-        user's statement of rest up, it keeps the guessed world up: the
-        edit does not move the world (ADR 0003, decision 3)."""
+        rest forward with it, one that replaces the rest pose
+        (``retarget``) gave the clip those of the new one, or a pickle
+        restored them. Unlike the user's statement of rest up, it keeps
+        the guessed world up: the edit does not move the world (ADR 0003,
+        decision 3)."""
         self._clear(_Change.REST_FRAME_CARRIED)
 
     def _clear(self, change: _Change) -> None:

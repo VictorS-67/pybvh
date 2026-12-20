@@ -1709,8 +1709,7 @@ class Bvh:
         # Absent from a pickle made before the anchor could be set.
         self._set_body_anchor_setting(state.get("body_anchor_setting"))
         # Absent from a pickle made before the rest frame could be stated.
-        self.rest_up = state.get("rest_up_setting")
-        self.rest_forward = state.get("rest_forward_setting")
+        self._restate_rest_frame(state.get("rest_up_setting"), state.get("rest_forward_setting"))
         guess = state["world_up_guess"]
         self._derived.inherited_world_up = None if guess is None else _WorldUpGuess(*guess)
 
@@ -2598,7 +2597,8 @@ class Bvh:
 
     def _restate_rest_frame(self, rest_up: str | None, rest_forward: str | None) -> None:
         """Write the stated rest up and rest forward that an edit of the
-        rest pose gives the clip, ``None`` for pybvh's reading.
+        rest pose, or a pickle, gives the clip, ``None`` for pybvh's
+        reading.
 
         Not through the setters, for the reasons :meth:`_carry_rest_frame`
         gives: the edit keeps world up, guessed or set.

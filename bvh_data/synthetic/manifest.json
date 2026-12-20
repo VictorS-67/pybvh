@@ -1,7 +1,7 @@
 {
   "generator": "scripts/generate_synthetic_bvh.py",
-  "generator_version": "2.6.0",
-  "generator_sha256": "7bac9cff49109f383d3f1530534c66e70bfc4c8cf9ad3a1dcc0e04148848a1d5",
+  "generator_version": "2.6.1",
+  "generator_sha256": "ed63ce1298ee2997549a4cfd55dd544d4feae0b9016c1447225db4f5865020d4",
   "audit_sha256": "2ee4a01115447205bc9cc0dde1317c2d46af3ad28d9f5363d4523b5e595790bc",
   "seed": 40067,
   "frames": 5,
@@ -18429,14 +18429,19 @@
       "expected_body_anchor": "Hips",
       "expected_body_anchor_source": "lr_pairs",
       "notes": "the body anchor is the hips: the largest tree is kept, and the IK pair, across two trees, is not counted",
-      "sha256": "4959f46c4ad919fd9e962e183ff2e1add24da655ca552ea2bad3b38e14ea9bfb",
+      "sha256": "074186d27d7e12eedfb0a7e4e4c53df28a197be8e18daab94d6e6bf660724f47",
       "joints": 25,
       "end_sites": 7,
-      "width": 75,
+      "width": 81,
       "six_channel_non_root_joints": [
+        "LeftFootIK",
+        "RightFootIK",
         "Hips"
       ],
-      "rigid_six_channel_joints": [],
+      "rigid_six_channel_joints": [
+        "LeftFootIK",
+        "RightFootIK"
+      ],
       "moving_six_channel_joints": [
         "Hips"
       ],
@@ -18470,6 +18475,60 @@
         "RightToeBase"
       ],
       "position_samples_xyz": {
+        "LeftFootIK": [
+          [
+            "9.000000",
+            "6.000000",
+            "13.000000"
+          ],
+          [
+            "9.000000",
+            "6.000000",
+            "13.000000"
+          ],
+          [
+            "9.000000",
+            "6.000000",
+            "13.000000"
+          ],
+          [
+            "9.000000",
+            "6.000000",
+            "13.000000"
+          ],
+          [
+            "9.000000",
+            "6.000000",
+            "13.000000"
+          ]
+        ],
+        "RightFootIK": [
+          [
+            "-9.000000",
+            "6.000000",
+            "13.000000"
+          ],
+          [
+            "-9.000000",
+            "6.000000",
+            "13.000000"
+          ],
+          [
+            "-9.000000",
+            "6.000000",
+            "13.000000"
+          ],
+          [
+            "-9.000000",
+            "6.000000",
+            "13.000000"
+          ],
+          [
+            "-9.000000",
+            "6.000000",
+            "13.000000"
+          ]
+        ],
         "Hips": [
           [
             "0.000000",
@@ -18527,6 +18586,9 @@
             "13.000000"
           ],
           "channels": [
+            "Xposition",
+            "Yposition",
+            "Zposition",
             "Zrotation",
             "Xrotation",
             "Yrotation"
@@ -18557,6 +18619,9 @@
             "13.000000"
           ],
           "channels": [
+            "Xposition",
+            "Yposition",
+            "Zposition",
             "Zrotation",
             "Xrotation",
             "Yrotation"

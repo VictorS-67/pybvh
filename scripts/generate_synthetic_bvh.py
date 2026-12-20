@@ -48,12 +48,13 @@ import hashlib
 import json
 import math
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from audit_synthetic_bvh import audit
 
-GENERATOR_VERSION = "2.6.0"
+GENERATOR_VERSION = "2.6.1"
 
 # Corpus files another script writes: the audit's inventory accepts them, and
 # their own generator, not this manifest, pins their bytes.
@@ -330,12 +331,19 @@ def root_only(j: Joint, is_root: bool) -> tuple:
     return POS + ROT_ZXY if is_root else ROT_ZXY
 
 
-def static_root(j: Joint, is_root: bool) -> tuple:
+def static_root(root: Joint) -> Callable[[Joint, bool], tuple]:
     """Blender's exporter: ``CHANNELS 0`` on the root, six channels on each
-    of its children, three below."""
-    if is_root:
-        return ()
-    return POS + ROT_ZXY if j.name.startswith("Hips") else ROT_ZXY
+    of its children, three below. The children are the armature's
+    parentless bones, and ``export_bvh.py`` gives three channels only to a
+    bone with a parent."""
+    children = {id(child) for child in root.children}
+
+    def policy(j: Joint, is_root: bool) -> tuple:
+        if is_root:
+            return ()
+        return POS + ROT_ZXY if id(j) in children else ROT_ZXY
+
+    return policy
 
 
 def profiles() -> list[Profile]:
@@ -790,7 +798,7 @@ def profiles() -> list[Profile]:
         target = root.add(Joint(f"{side}FootIK", (sx * 9.0, 6.0, 13.0)))
         target.end_site = (0.0, 0.0, 7.0)
     humanoid_body(root.add(Joint("Hips", (0.0, 95.0, 0.0))))
-    set_layout(root, static_root)
+    set_layout(root, static_root(root))
     m = Motion(SEED + 13)
     m.pos_override["Hips"] = travel((0.0, 95.0, 0.0))
     out.append(
@@ -812,7 +820,7 @@ def profiles() -> list[Profile]:
     root = Joint("__0", (0.0, 0.0, 0.0))
     for suffix, x in (("", 60.0), ("_2", -60.0)):
         humanoid_body(root.add(Joint(f"Hips{suffix}", (x, 95.0, 0.0))), suffix=suffix)
-    set_layout(root, static_root)
+    set_layout(root, static_root(root))
     m = Motion(SEED + 14)
     m.alias = {j.name: j.name[: -len("_2")] for j in root.walk() if j.name.endswith("_2")}
     m.pos_override["Hips"] = travel((60.0, 95.0, 0.0))

@@ -116,6 +116,17 @@ def test_a_static_root_is_written_back_as_channels_0(name, tmp_path):
     assert read_bvh_file(tmp_path / name) == clip
 
 
+@pytest.mark.parametrize("name", ["ik_targets_static_root.bvh", "two_figures_static_root.bvh"])
+def test_every_child_of_a_static_root_translates_and_turns(name):
+    # Blender's exporter gives six channels to every parentless bone, the
+    # bones it writes below its CHANNELS 0 root (export_bvh.py: three
+    # channels only for a bone with a parent).
+    clip = read_bvh_file(CORPUS / name)
+    children = clip.root.children
+    assert [tuple(child.pos_channels) for child in children] == [("X", "Y", "Z")] * len(children)
+    assert all(len(child.rot_channels) == 3 for child in children)
+
+
 # --------------------------------------------------------------------------
 # Forward kinematics against the generator's intended positions
 # --------------------------------------------------------------------------

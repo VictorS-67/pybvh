@@ -15,6 +15,12 @@ and checked equal to this tree's values and to the repr they replace.
 When the pin was made (#216), every value was checked equal bit for bit
 against ``main``. The test compares floats with ``atol=1e-12`` all the
 same, so that the last bits may differ: CI runs other numpy builds.
+
+#228 re-baselined the pin once, when the IK targets of
+``ik_targets_static_root.bvh`` gained the position channels that Blender
+writes: the two keys ``mirror/joint_translations`` and
+``mirror_explicit/joint_translations`` of that clip gained their columns,
+the hips' column unchanged, and every other key stayed equal bit for bit.
 """
 
 from __future__ import annotations

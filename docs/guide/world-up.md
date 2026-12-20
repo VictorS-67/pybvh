@@ -372,7 +372,7 @@ With `include_velocities=True`, the `NaN` reaches only the `heading_vel` samples
 
 ## mirror works in the skeleton's frame
 
-`mirror` reflects the skeleton's offsets across its own sagittal plane, along rest left. The motion follows by the same reflection. `mirror` never reads `world_up`. So the result is a valid mirror whatever world up says, a wrong guess included. To choose the axis yourself, pass `lateral='x'` (or `'y'`, `'z'`).
+`mirror` reflects the skeleton's offsets across its own sagittal plane, along rest left. The motion follows by the same reflection. `mirror` never reads `world_up`. So the result is a valid mirror whatever world up says, a wrong guess included. To choose the axis yourself, pass `lateral='x'` (or `'y'`, `'z'`). `mirror` does not read world up to choose its axis, but a mirror whose lateral axis is world up reverses it with the frames (see [Set, inferred or inherited](#set-inferred-or-inherited)).
 
 ## Negative up axes
 

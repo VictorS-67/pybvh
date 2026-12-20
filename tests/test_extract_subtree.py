@@ -129,6 +129,7 @@ def test_every_cut_of_a_bundled_clip_keeps_every_node_at_its_world_position(file
     # on the bundled clips" holds for each of them.
     source = read_bvh_file(BVH_DATA / file)
     positions = source.node_positions()
+    local = source.to_rotmat()
     for start, node in enumerate(source.nodes):
         if node.is_end_site():
             continue
@@ -137,6 +138,28 @@ def test_every_cut_of_a_bundled_clip_keeps_every_node_at_its_world_position(file
         np.testing.assert_allclose(
             subtree.node_positions(), positions[:, kept], rtol=0, atol=1e-9, err_msg=node.name
         )
+        # Positions leave a turn about a leaf's own axis free: its world
+        # rotation is the source's chain of rotations, parent first.
+        np.testing.assert_allclose(
+            subtree.to_rotmat()[:, 0],
+            _world_rotation(source, local, node),
+            rtol=0,
+            atol=1e-9,
+            err_msg=node.name,
+        )
+
+
+def _world_rotation(source, local, joint):
+    """The world rotation of ``joint`` per frame, its chain of local
+    rotations from the root composed parent first."""
+    chain = []
+    while joint is not None:
+        chain.append(joint)
+        joint = joint.parent
+    world = np.broadcast_to(np.eye(3), (source.frame_count, 3, 3))
+    for node in reversed(chain):
+        world = world @ local[:, source.index(node, space="joint")]
+    return world
 
 
 def _is_below(node, joint):
@@ -182,7 +205,7 @@ class TestRefusals:
     def test_an_end_site_is_refused_by_name(self):
         source = read_bvh_file(BVH_DATA / "cmu_12_01_walk.bvh")
         with pytest.raises(ValueError, match="'Head_EndSite'.* is an end site"):
-            source.extract_subtree(source.nodes[19])
+            source.extract_subtree("Head_EndSite")
 
     def test_a_name_two_joints_share_is_refused_as_index_refuses_it(self):
         source = read_bvh_file(BVH_DATA / "cmu_12_01_walk.bvh")
@@ -408,6 +431,44 @@ class TestKeepAncestors:
         )
         np.testing.assert_array_equal(result.root_pos, source.root_pos)
 
+    def test_every_kept_node_keeps_its_row_of_the_node_table_exactly(self, ancestors_case):
+        # The offsets' signs too: the walk's LeftForeArm has a -0.0.
+        source, joint, kept, _ = ancestors_case
+        result = source.extract_subtree(joint, keep_ancestors=True)
+        new_position = {old: new for new, old in enumerate(kept)}
+        expected = [source.to_node_table()[i] for i in kept]
+        for row in expected:
+            row["parent"] = None if row["parent"] is None else new_position[row["parent"]]
+        got = result.to_node_table()
+        for row, want in zip(got, expected, strict=True):
+            assert {k: v for k, v in row.items() if k != "offset"} == {
+                k: v for k, v in want.items() if k != "offset"
+            }
+            np.testing.assert_array_equal(row["offset"], want["offset"])
+            np.testing.assert_array_equal(np.signbit(row["offset"]), np.signbit(want["offset"]))
+
+    def test_an_end_site_of_an_ancestor_is_removed_with_the_branches_beside_the_chain(self):
+        rows = [
+            {"name": "Hips", "parent": None, "offset": [0, 0, 0], "rot_channels": "ZYX"},
+            {"name": "Spine", "parent": 0, "offset": [0, 1, 0], "rot_channels": "ZYX"},
+            {"name": "SpineEnd", "parent": 1, "offset": [0, 1, 0]},
+            {"name": "HipsEnd", "parent": 0, "offset": [1, 0, 0]},
+        ]
+        source = Bvh(nodes_from_table(rows), world_up="+y")
+        result = source.extract_subtree("Spine", keep_ancestors=True)
+        assert [node.name for node in result.nodes] == ["Hips", "Spine", "SpineEnd"]
+
+    def test_a_joint_without_children_gets_no_end_site(self):
+        rows = [
+            {"name": "Hips", "parent": None, "offset": [0, 0, 0], "rot_channels": "ZYX"},
+            {"name": "Spine", "parent": 0, "offset": [0, 1, 0], "rot_channels": "ZYX"},
+            {"name": "Tip", "parent": 1, "offset": [0, 1, 0], "rot_channels": "ZYX"},
+        ]
+        source = Bvh(nodes_from_table(rows), world_up="+y")
+        for keep_ancestors, names in [(False, ["Tip"]), (True, ["Hips", "Spine", "Tip"])]:
+            result = source.extract_subtree("Tip", keep_ancestors=keep_ancestors)
+            assert [node.name for node in result.nodes] == names
+
     def test_every_kept_node_keeps_its_world_position_exactly(self, ancestors_case):
         # Each kept node's chain from the root is the source's, so forward
         # kinematics sums the same terms in the same order.
@@ -440,6 +501,7 @@ class TestKeepAncestors:
         assert result.root.name == "__0"
         assert result.root.is_static()
         np.testing.assert_array_equal(result.root.offset, source.root.offset)
+        np.testing.assert_array_equal(result.root_pos, source.root_pos)
         result.write(tmp_path / "result.bvh")
         lines = (tmp_path / "result.bvh").read_text().splitlines()
         assert lines[1] == "ROOT __0"

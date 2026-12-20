@@ -4873,23 +4873,25 @@ class Bvh:
         kept nodes' world positions equal the source's within float
         precision, not bit for bit: within ``1e-9`` on the bundled clips.
 
-        Under a static root (``CHANNELS 0``), nothing is converted. When the
-        joint's parent is a static root, which does not rotate, the new root
-        keeps its own angles, and its position per frame is its own position
-        plus the static root's offset: its translation when it declares
-        position channels, its offset otherwise. Its offset is its own, its
+        When the joint's parent is a static root (``CHANNELS 0``), which
+        does not rotate, nothing is converted: the new root keeps its own
+        angles, and its position per frame is its own position plus the
+        static root's offset: its translation when it declares position
+        channels, its offset otherwise. Its offset is its own, its
         rest-pose position in the source, since the rest pose puts the
         static root at the origin. The alternative, its offset plus the
-        static root's, which would place its rest pose where the static root
-        stands, is not taken: the two differ when the static root's offset
-        is not zero, and only the first is the file's number. So a tree cut
-        out of a file whose root is static, as Blender's exporter writes
-        one, keeps the file's angles, offsets and translations exactly, the
-        new root's moved by the static root's offset. Its world positions
-        equal the source's within float precision, not bit for bit: forward
-        kinematics sums each node's position from the root, then adds
-        :attr:`root_pos`, so the subtree's sums, which start at the new
-        root, round in another order.
+        static root's, which would place its rest pose where the static
+        root stands, is not taken: the two differ when the static root's
+        offset is not zero, and only the first is the file's number. So a
+        child of a static root, as Blender's exporter writes one, cut out
+        of its file, keeps the file's angles, offsets and translations
+        exactly, the new root's moved by the static root's offset. The
+        kept nodes' world positions equal the source's within float
+        precision, not bit for bit: forward kinematics sums each node's
+        position from the root, then adds :attr:`root_pos`, so the
+        subtree's sums, which start at the new root, round in another
+        order. A joint deeper below a static root has ancestors that
+        rotate, and its angles are converted as above.
 
         The root as ``joint`` gives a copy of the whole clip, equal to
         the source; a static root keeps ``CHANNELS 0``.
@@ -4903,8 +4905,9 @@ class Bvh:
         angles and its joint translations, and :attr:`root_pos` is the
         source's. So every kept node's world position is the source's,
         bit for bit, since forward kinematics sums the same chain from
-        the same root in the same order. It is :meth:`extract_joints` of
-        the chain of ancestors and the subtree's joints.
+        the same root in the same order. Only the subtree's end sites are
+        kept: an end site of an ancestor is a branch beside the chain, and a
+        joint without children gets none.
 
         The result carries what :meth:`extract_joints` carries:
         ``source_path``, a manual ``world_up`` override, a user-set
@@ -4957,44 +4960,49 @@ class Bvh:
                 break
             inside.add(id(self.nodes[i]))
             kept.append(i)
-        kept_joints = [i for i in kept if not self.nodes[i].is_end_site()]
         if keep_ancestors:
-            # Each kept joint keeps its parent, so extract_joints collapses
-            # no offset and keeps every stored value.
+            # The chain from the root to the joint's parent, root first.
+            # Only the subtree's end sites are kept, and none is added, so
+            # each kept node keeps its row of the node table as it is.
+            position = {id(node): i for i, node in enumerate(self.nodes)}
             ancestors = []
             walker = self.nodes[start].parent
             while walker is not None:
-                ancestors.append(walker)
+                ancestors.insert(0, position[id(walker)])
                 walker = walker.parent
-            return self.extract_joints(ancestors + [self.nodes[i] for i in kept_joints])
+            kept = ancestors + kept
+        kept_joints = [i for i in kept if not self.nodes[i].is_end_site()]
         new_position = {old: new for new, old in enumerate(kept)}
 
         table = self.to_node_table()
         rows = []
         for old in kept:
             row = table[old]
-            row["parent"] = None if old == start else new_position[row["parent"]]
+            row["parent"] = None if old == kept[0] else new_position[row["parent"]]
             rows.append(row)
-        rows[0]["offset"] = self._rest_pose()[start].copy()
-        rows[0]["pos_channels"] = ["X", "Y", "Z"]
-
         topology = self.fk_topology
         motion = self._motion_on_skeleton()
         # Selecting the kept columns makes new arrays.
         joint_angles = motion["joint_angles"][:, topology.joint_idx[kept_joints]]
-        # A static root does not rotate, so under it the joint's world
-        # rotation is its own, and its own angles stay.
-        under_static_root = self.nodes[start].parent is self.root and self.root.is_static()
-        if not under_static_root:
-            joint_angles[:, 0] = rotations.rotmat_to_euler(
-                self._world_rotmats(start), topology.euler_orders[topology.joint_idx[start]]
-            )
         translation_columns = [
             int(topology.translation_idx[i]) for i in kept[1:] if topology.translation_idx[i] >= 0
         ]
+        if keep_ancestors:
+            root_pos = motion["root_pos"].copy()
+        else:
+            rows[0]["offset"] = self._rest_pose()[start].copy()
+            rows[0]["pos_channels"] = ["X", "Y", "Z"]
+            root_pos = self._world_node_positions()[:, start].copy()
+            # A static root does not rotate, so under it the joint's world
+            # rotation is its own, and its own angles stay.
+            under_static_root = self.nodes[start].parent is self.root and self.root.is_static()
+            if not under_static_root:
+                joint_angles[:, 0] = rotations.rotmat_to_euler(
+                    self._world_rotmats(start), topology.euler_orders[topology.joint_idx[start]]
+                )
         return self._derive_clip_of_kept_joints(
             {
-                "root_pos": self._world_node_positions()[:, start].copy(),
+                "root_pos": root_pos,
                 "joint_angles": joint_angles,
                 "joint_translations": motion["joint_translations"][:, translation_columns],
             },

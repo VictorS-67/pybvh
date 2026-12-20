@@ -1,8 +1,8 @@
 """The lifecycle of a clip's derived state (ADR 0003).
 
 A :class:`~pybvh.bvh.Bvh` computes some values from its inputs (its
-skeleton, its motion, its world-up override, its L/R mapping setting and
-its body anchor setting)
+skeleton, its motion, its world-up override, its L/R mapping setting, its
+body anchor setting and its stated rest forward)
 and keeps them until an input changes. This module holds those values and knows when each one is
 stale; ``Bvh`` keeps the code that computes them, fills an empty value on
 read, and reports every change of an input to its :class:`DerivedState`.
@@ -32,6 +32,7 @@ class _Change(Enum):
     WORLD_UP_OVERRIDE = auto()
     LR_MAPPING_SETTING = auto()
     BODY_ANCHOR_SETTING = auto()
+    REST_FORWARD_SETTING = auto()
 
 
 _SKELETON_OR_MOTION: Final = frozenset(
@@ -74,8 +75,8 @@ _CLEARED_BY: Final[dict[str, frozenset[_Change]]] = {
     # new legs can.
     "world_up_guess_announced": frozenset({_Change.USER_REPLACED_MOTION}),
     # Read from the rest pose, the L/R mapping in effect, world up, set
-    # or guessed (ADR 0004), and the body anchor, set or found; pybvh's own
-    # motion writes change none of them.
+    # or guessed (ADR 0004), the body anchor, set or found, and the stated
+    # rest forward; pybvh's own motion writes change none of them.
     "orientation_report": frozenset(
         {
             _Change.SKELETON,
@@ -83,6 +84,7 @@ _CLEARED_BY: Final[dict[str, frozenset[_Change]]] = {
             _Change.WORLD_UP_OVERRIDE,
             _Change.LR_MAPPING_SETTING,
             _Change.BODY_ANCHOR_SETTING,
+            _Change.REST_FORWARD_SETTING,
         }
     ),
     # Found by the rule from the hierarchy and the pairs of the L/R mapping
@@ -204,6 +206,12 @@ class DerivedState:
         """The user set the body anchor or returned it to the rule
         (``Bvh.body_anchor``)."""
         self._clear(_Change.BODY_ANCHOR_SETTING)
+
+    def rest_forward_changed(self) -> None:
+        """The user stated the rest forward or returned it to pybvh's
+        reading (``Bvh.rest_forward``), or an edit that turns the rest pose
+        carried the stated axis with it."""
+        self._clear(_Change.REST_FORWARD_SETTING)
 
     def _clear(self, change: _Change) -> None:
         for name, changes in _CLEARED_BY.items():

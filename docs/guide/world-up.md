@@ -351,7 +351,7 @@ Assigning `rest_up` or `rest_forward` states the axis in place of pybvh's readin
 
 ## Stating the rest frame
 
-On a body whose joint names pybvh does not recognise, name one L/R pair first, for example `bvh.lr_mapping = {"LeftArm": "RightArm"}` with two joints of your clip. The pair gives `rest_forward`, `mirror`'s axis and the per-frame facing at once. A stated `rest_forward` gives none of the last two.
+On a body whose joint names pybvh does not recognise, name one L/R pair first, for example `bvh.lr_mapping = {"LeftArm": "RightArm"}` with two joints of your clip. The pair gives `rest_forward`, `mirror`'s axis and the per-frame facing at once. A stated `rest_forward` gives no axis to `mirror`, and the facing only follows the heading built on it, with `valid` `False` on every frame.
 
 A skeleton with no left and right joints, such as a hand alone, a prop or a gizmo, has no pair to name. Which way it faces is a convention you know and pybvh cannot measure. Without a head, neck, chest or spine joint and without legs, its `rest_up` is the axis of largest spread, the weakest reading: a hand alone spreads most along its fingers. State both axes:
 

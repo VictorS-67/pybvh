@@ -800,3 +800,45 @@ class TestTheStatedAxesTravel:
         second.rest_forward = "-x"
         report = (first + second).orientation_report
         assert (report.rest_up, report.rest_forward) == ("+z", "+x")
+
+
+RETARGET_CALLS = {
+    "copy": lambda clip, skeleton: clip.retarget(skeleton),
+    "in place": lambda clip, skeleton: clip.retarget(skeleton, inplace=True),
+}
+
+
+@pytest.mark.parametrize("call", RETARGET_CALLS.values(), ids=RETARGET_CALLS)
+class TestRetargetTakesTheStatedAxesOfNewSkeleton:
+    """retarget gives its result new_skeleton's rest pose, so it gives it
+    new_skeleton's stated axes, or none: the source's statements describe a
+    rest pose the result no longer has (#237)."""
+
+    @staticmethod
+    def _retargeted(call, clip, skeleton):
+        result = call(clip, skeleton)
+        return clip if result is None else result
+
+    def test_a_new_skeleton_with_none_gives_pybvh_s_reading(self, call):
+        result = self._retargeted(call, _stated_hand(), hand())
+        report = result.orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+x", "largest_spread")
+        assert (report.rest_forward, report.rest_forward_source) == ("+y", "default")
+
+    def test_a_new_skeleton_with_stated_axes_gives_them(self, call):
+        skeleton = hand()
+        skeleton.rest_up = "-z"
+        skeleton.rest_forward = "-x"
+        for clip in (hand(), _stated_hand()):
+            report = self._retargeted(call, clip, skeleton).orientation_report
+            assert (report.rest_up, report.rest_up_source) == ("-z", "set")
+            assert (report.rest_forward, report.rest_forward_source) == ("-x", "set")
+
+    def test_world_up_stays(self, call):
+        # The stated hand guessed world up +z from its stated rest up; the
+        # result keeps it, though new_skeleton's rest up, read again, is +x.
+        clip = _stated_hand()
+        assert clip.world_up == "+z"
+        report = self._retargeted(call, clip, hand()).orientation_report
+        assert (report.world_up, report.world_up_source) == ("+z", "rest_up")
+        assert report.rest_up == "+x"

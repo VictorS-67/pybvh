@@ -1480,6 +1480,10 @@ def reorient_rest_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | None
     are NOT modified.
 
     The rotation is chosen as :func:`reorient_world_up` chooses it.
+    A rest up you stated (``bvh.rest_up = ...``) is the one the turn
+    starts from, and it turns with the rest pose: the result states
+    ``new_up``, with the source ``"set"``. A rest forward you stated
+    turns with the rest pose too, and stays stated.
 
     On a static root (``CHANNELS 0``), each child of the root takes the
     compensating rotation that a root that moves takes, and keeps its
@@ -1490,8 +1494,9 @@ def reorient_rest_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | None
     Parameters
     ----------
     bvh : Bvh
-        Input motion. Its rest-pose up axis is inferred from the joint
-        offsets, as :attr:`~pybvh.bvh.Bvh.rest_up` reports it.
+        Input motion. Its rest-pose up axis is the one
+        :attr:`~pybvh.bvh.Bvh.rest_up` reports: stated, or read from the
+        rest pose.
     new_up : str
         Target rest-pose up axis, e.g. ``'+y'``.
     inplace : bool, optional
@@ -1525,6 +1530,9 @@ def reorient_rest_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | None
 
     R = rotations._axis_aligned_rotation(_axis_to_vector(current_rest_up), _axis_to_vector(new_up))
     _reorient_rest(target, R, moving)
+    # Last, once nothing can raise: a stated up turns onto new_up, and a
+    # stated forward turns with the rest pose.
+    target._carry_rest_frame(R)
     return None if inplace else target
 
 

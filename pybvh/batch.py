@@ -86,6 +86,7 @@ def read_bvh_directory(
     lr_mapping: dict[str, str] | None = None,
     skip_errors: bool = False,
     body_anchor: str | None = None,
+    rest_up: str | None = "auto",
     rest_forward: str | None = "auto",
 ) -> list[Bvh]:
     """Load all BVH files from a directory.
@@ -140,6 +141,10 @@ def read_bvh_directory(
         every loaded file (see :func:`read_bvh_file`). A file that has no
         joint of that name, or more than one, fails to load, as
         ``skip_errors`` says.
+    rest_up : str or None, optional
+        The skeleton's own up, a signed axis string, stated on every
+        loaded file (see :func:`read_bvh_file`). ``"auto"`` (default)
+        reads it from each file's rest pose.
     rest_forward : str or None, optional
         The direction the rest pose faces, a signed axis string, stated on
         every loaded file (see :func:`read_bvh_file`). ``"auto"``
@@ -208,6 +213,7 @@ def read_bvh_directory(
                         warn_on_world_up_disagreement=warn_on_world_up_disagreement,
                         lr_mapping=lr_mapping,
                         body_anchor=body_anchor,
+                        rest_up=rest_up,
                         rest_forward=rest_forward,
                     )
                 )

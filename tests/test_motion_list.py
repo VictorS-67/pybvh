@@ -383,10 +383,11 @@ class TestPickleFormat:
     def test_a_state_keeps_the_keys_earlier_versions_read(self):
         clip = _clip(_tagged_motion(Bvh._MOTION_ARRAYS))
         # Earlier versions read their keys and ignore joint_translations,
-        # body_anchor_setting and rest_forward_setting.
+        # body_anchor_setting, rest_up_setting and rest_forward_setting.
         assert set(clip.__getstate__()) == {
             "joint_translations",
             "body_anchor_setting",
+            "rest_up_setting",
             "rest_forward_setting",
             "nodes",
             "root_pos",

@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 from six_channel_fixtures import blender_style_text
 
-from pybvh import harmonize, read_bvh_file, transforms
+from pybvh import Bvh, harmonize, nodes_from_table, read_bvh_file, transforms
 
 CORPUS = Path(__file__).resolve().parent.parent / "bvh_data" / "synthetic"
 
@@ -252,6 +252,21 @@ REORIENTATIONS = {
 }
 
 
+def _offsets(clip):
+    """The offset of every node of *clip* but its static root, shape ``(N - 1, 3)``."""
+    return np.array([row["offset"] for row in clip.to_node_table()[1:]], dtype=float)
+
+
+def _rest_turn(source, turned):
+    """The rotation that takes *source*'s offsets, the static root's left
+    out, to *turned*'s, fitted over all of them; with a residual, some
+    offset did not take the turn of the others."""
+    old, new = _offsets(source), _offsets(turned)
+    transposed, *_ = np.linalg.lstsq(old, new, rcond=None)
+    np.testing.assert_allclose(old @ transposed, new, rtol=0, atol=1e-9)
+    return transposed.T
+
+
 def _child_translations(clip):
     """The translations of the children of *clip*'s static root, shape
     ``(F, K, 3)``."""
@@ -281,6 +296,17 @@ class TestTheRestReorientations:
         source, _ = static_clip
         turned = reorient(source.copy())
         assert {name: getattr(turned, name) for name in axes} == axes
+
+    @pytest.mark.parametrize(
+        ("reorient", "axes"), list(REORIENTATIONS.values()), ids=list(REORIENTATIONS)
+    )
+    def test_the_childrens_offsets_turn_with_the_rest_pose(self, static_clip, reorient, axes):
+        # Their translations stand in for the offsets in every frame, so no
+        # world position shows whether the offsets turned: the offsets show it.
+        source, _ = static_clip
+        turn = _rest_turn(source, reorient(source.copy()))
+        np.testing.assert_allclose(turn @ turn.T, np.eye(3), rtol=0, atol=1e-9)
+        assert not np.allclose(turn, np.eye(3))
 
     @pytest.mark.parametrize(
         ("reorient", "axes"), list(REORIENTATIONS.values()), ids=list(REORIENTATIONS)
@@ -347,3 +373,65 @@ class TestTheRestReorientations:
         with pytest.raises(ValueError, match="'Prop' declares no position channels"):
             reorient(clip)
         assert clip == before
+
+
+def _translating_below_the_children():
+    """``ik_targets_static_root`` whose ``LeftUpLeg``, below the hips,
+    translates too, as Blender writes a bone not connected to its parent:
+    its translation is its offset, moved a little in each frame."""
+    source = _ik_targets()
+    table = source.to_node_table()
+    leg = source.node_index["LeftUpLeg"]
+    table[leg]["pos_channels"] = ["X", "Y", "Z"]
+    frames = np.arange(source.frame_count)[:, None]
+    leg_translation = source.nodes[leg].offset + 0.5 * np.sin(0.3 * frames + [0.0, 1.0, 2.0])
+    return Bvh(
+        nodes=nodes_from_table(table),
+        root_pos=source.root_pos,
+        joint_angles=source.joint_angles,
+        joint_translations=np.concatenate(
+            [source.joint_translations, leg_translation[:, None, :]], axis=1
+        ),
+        frame_time=source.frame_time,
+        world_up="+y",
+    )
+
+
+class TestATranslatingJointBelowTheChildren:
+    """A joint below a child of the static root that translates keeps its
+    translation when the scene moves, and turns it with the rest pose."""
+
+    def _leg_translation(self, clip):
+        return clip.joint_translations[
+            :, clip.fk_topology.translation_idx[clip.node_index["LeftUpLeg"]]
+        ]
+
+    @pytest.mark.parametrize("move", list(MOVES.values()), ids=list(MOVES))
+    def test_each_tree_moves_as_the_same_call_moves_it_cut_from_the_clip(self, move):
+        source = _translating_below_the_children()
+        kept = list(TOP_JOINTS["Hips"])
+        moved = move(source.copy())
+        np.testing.assert_allclose(
+            moved.node_positions()[:, kept],
+            move(source.extract_subtree("Hips")).node_positions(),
+            rtol=0,
+            atol=1e-12,
+        )
+        np.testing.assert_array_equal(self._leg_translation(moved), self._leg_translation(source))
+
+    @pytest.mark.parametrize(
+        ("reorient", "axes"), list(REORIENTATIONS.values()), ids=list(REORIENTATIONS)
+    )
+    def test_a_rest_reorientation_turns_its_translation_with_the_offsets(self, reorient, axes):
+        source = _translating_below_the_children()
+        turned = reorient(source.copy())
+        np.testing.assert_allclose(
+            turned.node_positions(), source.node_positions(), rtol=0, atol=1e-9
+        )
+        turn = _rest_turn(source, turned)
+        np.testing.assert_allclose(
+            self._leg_translation(turned),
+            self._leg_translation(source) @ turn.T,
+            rtol=0,
+            atol=1e-9,
+        )

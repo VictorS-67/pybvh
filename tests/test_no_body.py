@@ -309,6 +309,20 @@ class TestVerticalTurn:
             x, y, z = clip.node_positions(frame=0)[hips]
             np.testing.assert_allclose(turned.node_positions(frame=0)[hips], [z, y, -x], atol=1e-9)
 
+    @pytest.mark.parametrize("name", TWO_FIGURES)
+    def test_the_origin_pivot_turns_once_world_up_is_set(self, name):
+        clip = _read(name)
+        clip.world_up = "+y"
+        np.testing.assert_array_equal(
+            clip.rotate_vertical(np.pi / 2, pivot="origin").node_positions(),
+            clip.rotate_vertical(np.pi / 2, world_up="+y", pivot="origin").node_positions(),
+        )
+
+    @pytest.mark.parametrize("name", TWO_FIGURES)
+    def test_the_origin_pivot_raises_while_world_up_is_guessed(self, name):
+        with pytest.raises(ValueError, match="no body"):
+            _read(name).rotate_vertical(np.pi / 2, pivot="origin")
+
 
 class TestDrawing:
     """Drawing is hierarchy-level, but it reads world up, whose guess is body-level."""

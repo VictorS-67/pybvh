@@ -50,7 +50,7 @@ The automatic lateral axis, rest left, lies across rest up and across a stated r
 
 **A guess must not stay on a rest up the user replaced.** A world up that fell back to rest up was read from pybvh's rest up. Kept after the user states rest up, it would rest on the reading the statement replaced. This is the reason ADR 0004 gives for guessing again when the L/R mapping is set.
 
-**A statement about the rest pose moves with the rest pose.** An edit that turns or reflects the offsets changes which axis of the file the skeleton's up and forward lie along. Mapping the stated axes by the same map keeps the statement true of the new rest pose. The targets fall out of the map: `reorient_rest_up`'s rotation sends the old rest up to its target, and `reorient_rest_forward`'s, about rest up, keeps rest up and sends the old forward to its target. `retarget` replaces the rest pose with `new_skeleton`'s, so the statements of the source no longer describe it.
+**A statement about the rest pose moves with the rest pose.** An edit that turns or reflects the offsets changes which axis of the file the skeleton's up and forward lie along. Mapping the stated axes by the same map keeps the statement true of the new rest pose. The targets fall out of the map: `reorient_rest_up`'s rotation sends the old rest up to its target, and `reorient_rest_forward`'s, about rest up, keeps rest up and sends the old forward to its target. `retarget` replaces the rest pose with `new_skeleton`'s, but for the nodes without a match, which keep their offsets (`strict=False`), so the statements of the source no longer describe it.
 
 ## How it sits with ADRs 0003 and 0004
 

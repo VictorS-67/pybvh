@@ -1929,23 +1929,34 @@ def _warn_facing_defaulted_at_frames(world_up: str, frames: Sequence[int]) -> No
     """Warn that the facing rows of clip *frames* carry the house default."""
     shown = ", ".join(str(f) for f in frames[:5])
     more = f" and {len(frames) - 5} more" if len(frames) > 5 else ""
-    _warn_rows_facing_defaulted(world_up, f"At frame{'s' if len(frames) > 1 else ''} {shown}{more}")
+    _warn_rows_facing_defaulted(
+        world_up,
+        f"At frame{'s' if len(frames) > 1 else ''} {shown}{more}",
+        "it lies along world_up too, or rest_forward is itself a default",
+    )
 
 
 def _warn_facing_defaulted_on_pose(world_up: str) -> None:
-    """Warn that the facing of a pose with no clip frame is the house default."""
-    _warn_rows_facing_defaulted(world_up, "On the pose given")
+    """Warn that the facing of a pose with no clip frame is the house default.
+
+    The heading is the body anchor's world rotation at a clip frame
+    applied to rest forward, and a pose given as positions alone holds no
+    rotation, so the warning gives that as the heading's cause.
+    """
+    _warn_rows_facing_defaulted(
+        world_up, "On the pose given", "the pose holds no rotation of the body anchor"
+    )
 
 
-def _warn_rows_facing_defaulted(world_up: str, where: str) -> None:
-    """The warning of the two above, for the rows *where* names."""
+def _warn_rows_facing_defaulted(world_up: str, where: str, no_heading: str) -> None:
+    """The warning of the two above, for the rows *where* names;
+    *no_heading* says why the body's heading cannot stand in."""
     fallback = _FALLBACK_FORWARD[world_up[1]]
     warnings.warn(
         f"{where}, the facing direction cannot be measured: the left/right "
         f"joints give no direction on the ground (there are none, or they line up with "
         f"world_up={world_up!r}, a body on its side, or coincide), and the "
-        f"body's heading cannot stand in (it lies along world_up too, or "
-        f"rest_forward is itself a default). Falling back to {fallback!r}, "
+        f"body's heading cannot stand in ({no_heading}). Falling back to {fallback!r}, "
         f"the arbitrary-but-stable horizontal axis for that up. "
         f"`facing_frame().valid` is False on such frames.",
         UserWarning,

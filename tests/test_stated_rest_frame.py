@@ -607,6 +607,28 @@ class TestHeadingAndFacingOnAStatedForward:
         np.testing.assert_allclose(facing.forward[[0, 2, 3]], STATED_HEADING[[0, 2, 3]], atol=1e-12)
         assert not facing.valid.any()
 
+    def test_a_pose_with_no_clip_frame_warns_that_it_holds_no_heading(self):
+        # Drawn from positions alone, the pose holds no rotation of the
+        # wrist, so no heading stands in for its missing pairs: it takes the
+        # default for up +x, and the warning gives that cause, not a heading
+        # along up or a default rest forward, neither of which holds here.
+        import matplotlib.pyplot as plt
+
+        from pybvh import bvhplot
+
+        clip = _turning_hand()
+        clip.rest_forward = "+z"
+        pose = clip.node_positions()[1:2]
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            fig, _ax = bvhplot.frame(clip, coords=pose)
+        plt.close(fig)
+        messages = [str(w.message) for w in caught]
+        assert len(messages) == 1
+        assert messages[0].startswith("On the pose given, the facing direction cannot be measured")
+        assert "the pose holds no rotation of the body anchor" in messages[0]
+        assert "rest_forward is itself a default" not in messages[0]
+
     def test_without_a_stated_forward_the_hand_keeps_the_default_facing(self):
         # Rest forward is the default +y: no heading, so every row is the
         # default for up +x, +y, with left x × y = +z.

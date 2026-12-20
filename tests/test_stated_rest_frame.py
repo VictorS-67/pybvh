@@ -755,3 +755,48 @@ class TestMirrorLeavesTheSourceAndARefusedEdit:
             clip.mirror(lateral="y", inplace=True)
         clip.root_pos = clip.root_pos[:-1]
         assert (clip.rest_up, clip.rest_forward) == ("+z", "+y")
+
+
+def _scaled_in_place(clip):
+    clip.scale(2.0, inplace=True)
+    return clip
+
+
+def _renamed_through_copy_nodes(clip):
+    table = clip.to_node_table()
+    table[clip.node_index["Index1"]]["name"] = "IndexBase"
+    return clip.copy(nodes=table)
+
+
+class TestTheStatedAxesTravel:
+    """Both stated axes are the user's settings (ADR 0003): every clip pybvh
+    derives keeps them, stated, as it keeps a set world up, and so does a
+    resize by a positive factor, which turns no axis (#237). Prior art for
+    rest up alone: TestAStatedRestUpTravels."""
+
+    DERIVED = {
+        "copy": lambda clip: clip.copy(),
+        "slice": lambda clip: clip[1:],
+        "concatenation": lambda clip: clip + clip[1:],
+        "resample": lambda clip: clip.resample(60),
+        "scale": lambda clip: clip.scale(2.0),
+        "scale, in place": _scaled_in_place,
+        "rotate_vertical": lambda clip: transforms.rotate_vertical(clip, 90, degrees=True),
+        "translate_root": lambda clip: transforms.translate_root(clip, [1.0, 2.0, 3.0]),
+        "pickle": lambda clip: pickle.loads(pickle.dumps(clip)),
+        "extract_joints": lambda clip: clip.extract_joints(["Wrist", "Index1", "Middle1"]),
+        "copy(nodes=)": _renamed_through_copy_nodes,
+    }
+
+    @pytest.mark.parametrize("derive", DERIVED.values(), ids=DERIVED)
+    def test_the_derived_clip_keeps_both(self, derive):
+        report = derive(_stated_hand()).orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+z", "set")
+        assert (report.rest_forward, report.rest_forward_source) == ("+x", "set")
+
+    def test_a_concatenation_keeps_those_of_its_first_clip(self):
+        first, second = _stated_hand(), hand()
+        second.rest_up = "-z"
+        second.rest_forward = "-x"
+        report = (first + second).orientation_report
+        assert (report.rest_up, report.rest_forward) == ("+z", "+x")

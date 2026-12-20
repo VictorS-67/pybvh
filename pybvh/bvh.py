@@ -3968,6 +3968,14 @@ class Bvh:
             )
 
         factor = float(scale)
+        if factor < 0:
+            raise ValueError(
+                f"scale must be positive, got {factor}: a negative factor "
+                "would reflect the clip through the origin, upside down and "
+                "back to front, with its left joints still labelled left. "
+                "To reflect the clip, call mirror(); to resize it, pass a "
+                "positive factor."
+            )
         target = self if inplace else self.copy()
         # root_pos first: the offset edit sets a static root's root_pos
         # to its new offset, which a later scaling would scale twice.

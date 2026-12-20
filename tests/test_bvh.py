@@ -3599,12 +3599,12 @@ class TestScaleSkeleton:
         with pytest.raises(TypeError, match="scalar"):
             bvh_example.scale([1, 2])
 
-    def test_scale_negative(self, bvh_example):
-        """scale=-1.0 should negate all offsets."""
-        original_offsets = [n.offset.copy() for n in bvh_example.nodes]
-        result = bvh_example.scale(-1.0)
-        for orig_off, node in zip(original_offsets, result.nodes, strict=True):
-            np.testing.assert_allclose(node.offset, -orig_off, atol=1e-10)
+    @pytest.mark.parametrize("factor", [-1.0, -0.5])
+    def test_scale_negative_raises_and_points_to_mirror(self, bvh_example, factor):
+        """A negative factor would reflect the clip through the origin, so
+        it is refused, and the message points to mirror()."""
+        with pytest.raises(ValueError, match=r"mirror\(\)"):
+            bvh_example.scale(factor)
 
     def test_scale_by_one_noop(self, bvh_example):
         """scale=1.0 should leave offsets unchanged."""

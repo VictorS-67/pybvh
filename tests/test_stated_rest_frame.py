@@ -468,3 +468,65 @@ class TestTwoStatedAxesAlongOneAnother:
         clip.rest_up = None
         clip.rest_forward = "+z"
         assert clip.orientation_report.rest_forward_source == "set"
+
+
+REST_UP_CALLS = {
+    "function": lambda clip, target: transforms.reorient_rest_up(clip, target),
+    "function, in place": lambda clip, target: transforms.reorient_rest_up(
+        clip, target, inplace=True
+    ),
+    "method": lambda clip, target: clip.reorient_rest_up(target),
+    "method, in place": lambda clip, target: clip.reorient_rest_up(target, inplace=True),
+}
+
+
+def _stated_hand():
+    """The hand with its rest frame stated: up +z, forward +x (#237's example)."""
+    clip = hand()
+    clip.rest_up = "+z"
+    clip.rest_forward = "+x"
+    return clip
+
+
+# The hand's rest pose turned from rest up +z to +x: the quarter turn about
+# +y, which sends +z to +x and +x to -z, so Index1's offset (4, 0, 1.5)
+# becomes (1.5, 0, -4), and the stated forward +x becomes -z.
+TURNED_UP_INDEX1_OFFSET = [1.5, 0, -4]
+
+
+class TestReorientRestUpCarriesTheStatedAxes:
+    """reorient_rest_up turns the rest pose from a stated rest up; the stated
+    up becomes the target and the stated forward turns with the rest pose,
+    so both stay true of the turned skeleton, and stay stated."""
+
+    @pytest.mark.parametrize("call", REST_UP_CALLS.values(), ids=REST_UP_CALLS)
+    def test_up_becomes_the_target_and_forward_turns(self, call):
+        clip = _stated_hand()
+        positions = clip.node_positions()
+        turned = _turned(call, clip, "+x")
+        report = turned.orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+x", "set")
+        assert (report.rest_forward, report.rest_forward_source) == ("-z", "set")
+        np.testing.assert_allclose(turned.nodes[1].offset, TURNED_UP_INDEX1_OFFSET, atol=1e-12)
+        np.testing.assert_allclose(turned.node_positions(), positions, atol=1e-9)
+
+    @pytest.mark.parametrize("call", REST_UP_CALLS.values(), ids=REST_UP_CALLS)
+    def test_a_stated_up_alone_becomes_the_target(self, call):
+        clip = hand()
+        clip.rest_up = "+z"
+        report = _turned(call, clip, "+x").orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+x", "set")
+
+    def test_the_source_keeps_its_stated_axes(self):
+        clip = _stated_hand()
+        clip.reorient_rest_up("+x")
+        assert (clip.rest_up, clip.rest_forward) == ("+z", "+x")
+
+    def test_in_place_world_up_stays(self):
+        # Stating rest up +z made the hand guess world up +z from it; the
+        # turn of the rest pose does not move the world (ADR 0003).
+        clip = _stated_hand()
+        assert clip.world_up == "+z"
+        clip.reorient_rest_up("+x", inplace=True)
+        report = clip.orientation_report
+        assert (report.world_up, report.world_up_source) == ("+z", "rest_up")

@@ -34,6 +34,7 @@ class _Change(Enum):
     BODY_ANCHOR_SETTING = auto()
     REST_UP_SETTING = auto()
     REST_FORWARD_SETTING = auto()
+    REST_FRAME_CARRIED = auto()
 
 
 _SKELETON_OR_MOTION: Final = frozenset(
@@ -89,8 +90,8 @@ _CLEARED_BY: Final[dict[str, frozenset[_Change]]] = {
     "world_up_guess_announced": frozenset({_Change.USER_REPLACED_MOTION}),
     # Read from the rest pose, the L/R mapping in effect, world up, set
     # or guessed (ADR 0004), the body anchor, set or found, and the stated
-    # rest up and rest forward; pybvh's own motion writes change none of
-    # them.
+    # rest up and rest forward, as the user stated them or an edit carried
+    # them; pybvh's own motion writes change none of them.
     "orientation_report": frozenset(
         {
             _Change.SKELETON,
@@ -100,6 +101,7 @@ _CLEARED_BY: Final[dict[str, frozenset[_Change]]] = {
             _Change.BODY_ANCHOR_SETTING,
             _Change.REST_UP_SETTING,
             _Change.REST_FORWARD_SETTING,
+            _Change.REST_FRAME_CARRIED,
         }
     ),
     # Found by the rule from the hierarchy and the pairs of the L/R mapping
@@ -229,9 +231,15 @@ class DerivedState:
 
     def rest_forward_changed(self) -> None:
         """The user stated the rest forward or returned it to pybvh's
-        reading (``Bvh.rest_forward``), or an edit that turns the rest pose
-        carried the stated axis with it."""
+        reading (``Bvh.rest_forward``)."""
         self._clear(_Change.REST_FORWARD_SETTING)
+
+    def rest_frame_carried(self) -> None:
+        """An edit that turns the rest pose carried the stated rest up and
+        rest forward with it. Unlike the user's statement of rest up, it
+        keeps the guessed world up: the edit does not move the world (ADR
+        0003, decision 3)."""
+        self._clear(_Change.REST_FRAME_CARRIED)
 
     def _clear(self, change: _Change) -> None:
         for name, changes in _CLEARED_BY.items():

@@ -2382,7 +2382,9 @@ class Bvh:
         ``"set"``: the rest pose is not read for it. Every reader of rest
         up reads it: rest left is measured against it, so :meth:`mirror`'s
         automatic axis and a measured :attr:`rest_forward` follow it, and
-        :meth:`reorient_rest_up` turns the rest pose from it. Assign
+        :meth:`reorient_rest_up` turns the rest pose from it; the clip it
+        returns states its target, and a stated :attr:`rest_forward`
+        turns with the rest pose. Assign
         ``None`` or ``'auto'`` to return to pybvh's reading, as
         ``world_up = None`` returns to the guess. A stated rest up and a
         stated :attr:`rest_forward` along one axis contradict each other,
@@ -2536,17 +2538,26 @@ class Bvh:
         self._derived.rest_forward_changed()
 
     def _carry_rest_frame(self, rest_map: npt.NDArray[np.float64]) -> None:
-        """Carry the stated rest forward by ``rest_map``, the axis-aligned
-        orthogonal map (a rotation or a reflection) an edit applies to the
-        offsets.
+        """Carry the stated rest up and rest forward by ``rest_map``, the
+        axis-aligned orthogonal map (a rotation or a reflection) an edit
+        applies to the offsets.
 
-        The stated axis is the user's statement about the rest pose, so it
+        A stated axis is the user's statement about the rest pose, so it
         is mapped with the offsets and stays set: a turn of the rest pose
-        about rest up sends the old forward to the turn's target. Without
-        a stated axis, the rest pose is read again.
+        from rest up to a target sends the stated up to the target, and a
+        turn about rest up sends the old forward to the turn's target.
+        Without a stated axis, the rest pose is read again.
+
+        The two axes are mapped together, not through their setters: one
+        map keeps them apart, while the old value of one could lie along
+        the new value of the other; and the user's statement of rest up
+        guesses world up again, which an edit of the rest pose does not.
         """
+        if self._rest_up_setting is not None:
+            self._rest_up_setting = _mapped_axis(rest_map, self._rest_up_setting)
         if self._rest_forward_setting is not None:
-            self.rest_forward = _mapped_axis(rest_map, self._rest_forward_setting)
+            self._rest_forward_setting = _mapped_axis(rest_map, self._rest_forward_setting)
+        self._derived.rest_frame_carried()
 
     def _rest_left_of(self, mapping: dict[str, str] | None) -> str | None:
         """The rest pose's left for the pairs of *mapping*, against rest up.

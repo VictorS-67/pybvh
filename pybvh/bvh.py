@@ -2769,16 +2769,6 @@ class Bvh:
                 _warn_facing_defaulted_at_frames(world_up, named)
         return forward, left, up, valid
 
-    def _root_rotmats(self, frames: Sequence[int] | slice = slice(None)) -> npt.NDArray[np.float64]:
-        """The root's rotation matrix at each of *frames*, shape ``(F, 3, 3)``.
-
-        The world rotation of the body anchor on a clip whose anchor is
-        its root (:meth:`_body_anchor_rotmats`).
-        """
-        joint_angles = self._motion()["joint_angles"]
-        # The per-joint form, which reads a static root's order '' as the identity.
-        return rotations.euler_to_rotmat(joint_angles[frames, :1], [_euler_order(self.root)])[:, 0]
-
     def _body_anchor_index(self, anchor: _BodyAnchor | None = None) -> int:
         """The node index of :attr:`body_anchor`, for the readers that describe the body.
 
@@ -2856,17 +2846,24 @@ class Bvh:
 
         What carries a direction of the skeleton's own frame into the
         world at a frame, for the body (ADR 0004): the heading and the
-        facing chain's heading stage read it. The rotations of the chain
-        from the root to the anchor, composed parent first as forward
-        kinematics composes them. On a clip whose anchor is its root it
-        is :meth:`_root_rotmats`.
+        facing chain's heading stage read it. It is
+        :meth:`_world_rotmats` of the anchor.
         """
-        anchor = self._body_anchor_index()
-        if anchor == 0:
-            return self._root_rotmats(frames)
+        return self._world_rotmats(self._body_anchor_index(), frames)
+
+    def _world_rotmats(
+        self, joint: int, frames: Sequence[int] | slice = slice(None)
+    ) -> npt.NDArray[np.float64]:
+        """The world rotation of the joint at node index *joint*, at each
+        of *frames*, shape ``(F, 3, 3)``.
+
+        The rotations of the chain from the root to the joint, composed
+        parent first as forward kinematics composes them; on the root, its
+        own rotation. A static root's order ``''`` reads as the identity.
+        """
         topology = self.fk_topology
         chain = []
-        node = anchor
+        node = joint
         while node != -1:
             chain.append(int(topology.joint_idx[node]))
             node = int(topology.parent_idx[node])

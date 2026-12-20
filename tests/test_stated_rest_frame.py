@@ -530,3 +530,104 @@ class TestReorientRestUpCarriesTheStatedAxes:
         clip.reorient_rest_up("+x", inplace=True)
         report = clip.orientation_report
         assert (report.world_up, report.world_up_source) == ("+z", "rest_up")
+
+
+def _turning_hand() -> Bvh:
+    """The hand with its wrist, the body anchor, turned about world up +x
+    only: no turn at frame 0, a quarter turn at frame 1, a half turn at
+    frame 2 and an eighth of a turn at frame 3. The wrist's channels are
+    ZXY, so the turn about x is the angle's middle column."""
+    clip = hand()
+    angles = clip.joint_angles.copy()
+    angles[:, 0] = 0
+    angles[1:, 0, 1] = [np.pi / 2, np.pi, np.pi / 4]
+    clip.joint_angles = angles
+    return clip
+
+
+# The heading of the turning hand with rest forward stated +z, world up +x:
+# the wrist's turn about +x applied to +z. A turn by a about +x sends +z to
+# (0, -sin a, cos a): +z, -y, -z, then (0, -1, 1) / sqrt(2).
+_S = np.sqrt(0.5)
+STATED_HEADING = np.array([[0, 0, 1], [0, -1, 0], [0, 0, -1], [0, -_S, _S]])
+# left = up × forward, with up +x: x × z = -y, x × -y = -z, x × -z = +y,
+# x × (0, -1, 1) / sqrt(2) = (0, -1, -1) / sqrt(2).
+STATED_LEFT = np.array([[0, -1, 0], [0, 0, -1], [0, 1, 0], [0, -_S, -_S]])
+
+
+class TestHeadingAndFacingOnAStatedForward:
+    """A stated rest forward counts as measured where ADR 0004 asks for a
+    measured one: root_trajectory's heading and the facing chain's
+    heading fallback are built on it, on a clip with no L/R pairs too."""
+
+    def test_root_trajectory_builds_its_heading_on_the_stated_forward(self):
+        clip = _turning_hand()
+        clip.rest_forward = "+z"
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            trajectory = clip.root_trajectory()
+        # World up +x: the ground axes are y then z, so the heading's cosine
+        # is its y part and its sine its z part.
+        np.testing.assert_allclose(trajectory[:, 2], STATED_HEADING[:, 2], atol=1e-12)
+        np.testing.assert_allclose(trajectory[:, 3], STATED_HEADING[:, 1], atol=1e-12)
+
+    def test_the_facing_follows_the_heading_on_every_frame(self):
+        clip = _turning_hand()
+        clip.rest_forward = "+z"
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            facing = clip.facing_frame()
+            forward = [clip.forward_at(f) for f in range(3)]
+            left = [clip.left_at(f) for f in range(3)]
+        np.testing.assert_allclose(facing.forward, STATED_HEADING, atol=1e-12)
+        np.testing.assert_allclose(facing.left, STATED_LEFT, atol=1e-12)
+        np.testing.assert_allclose(np.cross(facing.forward, facing.left), facing.up, atol=1e-12)
+        np.testing.assert_array_equal(facing.up, np.tile([1.0, 0, 0], (4, 1)))
+        assert not facing.valid.any()
+        assert forward == ["+z", "-y", "-z"]
+        assert left == ["-y", "-z", "+y"]
+
+    def test_a_frame_whose_heading_stands_along_up_warns_by_frame(self):
+        # A quarter turn of the wrist about y sends the stated +z to +x,
+        # world up, at frame 1: no heading there, so that row alone takes
+        # the default for up +x, +y, and the warning names the frame, not
+        # the skeleton.
+        clip = _turning_hand()
+        angles = clip.joint_angles.copy()
+        angles[1, 0] = [0, 0, np.pi / 2]
+        clip.joint_angles = angles
+        clip.rest_forward = "+z"
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            facing = clip.facing_frame()
+        messages = [str(w.message) for w in caught]
+        assert len(messages) == 1
+        assert messages[0].startswith("At frame 1, the facing direction cannot be measured")
+        np.testing.assert_allclose(facing.forward[1], [0, 1, 0], atol=1e-12)
+        np.testing.assert_allclose(facing.forward[[0, 2, 3]], STATED_HEADING[[0, 2, 3]], atol=1e-12)
+        assert not facing.valid.any()
+
+    def test_without_a_stated_forward_the_hand_keeps_the_default_facing(self):
+        # Rest forward is the default +y: no heading, so every row is the
+        # default for up +x, +y, with left x × y = +z.
+        clip = _turning_hand()
+        with pytest.warns(UserWarning, match="No usable left/right geometry on this skeleton"):
+            facing = clip.facing_frame()
+        np.testing.assert_array_equal(facing.forward, np.tile([0, 1.0, 0], (4, 1)))
+        np.testing.assert_array_equal(facing.left, np.tile([0, 0, 1.0], (4, 1)))
+        assert not facing.valid.any()
+        with pytest.warns(UserWarning, match="No usable left/right geometry on this skeleton"):
+            assert clip.forward_at(1) == "+y"
+
+    def test_bvh_test1_with_nothing_stated_faces_as_before(self):
+        # Its pairs give every frame's facing, so the heading stands in on no
+        # row; the labels are those of the clip before #237.
+        clip = read_bvh_file(BVH_DIR / "bvh_test1.bvh")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            facing = clip.facing_frame()
+            forward = [clip.forward_at(f) for f in (0, 63, 125)]
+            left = [clip.left_at(f) for f in (0, 63, 125)]
+        assert facing.valid.all()
+        assert forward == ["+x", "+y", "+x"]
+        assert left == ["+y", "-x", "+y"]

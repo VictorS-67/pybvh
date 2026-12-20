@@ -6175,6 +6175,86 @@ class TestHarmonizeReport:
         assert "rest_up" not in report.applied_stages[0]
 
 
+def _example_without_lr_mapping():
+    clip = read_bvh_file(BVH_DATA_DIR / "bvh_test1.bvh")
+    clip.lr_mapping = None
+    return clip
+
+
+# Clips whose rest forward is the default for want of an L/R pair (#234),
+# each with its default and an axis that is not, both perpendicular to its
+# rest up: no_lr_pairs.bvh has rest up +y and the default +z, bvh_test1.bvh
+# with no mapping rest up +z and the default +x.
+HARMONIZE_NO_PAIR_CLIPS = {
+    "no_lr_pairs": (
+        lambda: read_bvh_file(BVH_DATA_DIR / "synthetic" / "no_lr_pairs.bvh"),
+        "+z",
+        "-z",
+    ),
+    "bvh_test1, lr_mapping=None": (_example_without_lr_mapping, "+x", "-x"),
+}
+
+
+class TestHarmonizeRefusesADefaultRestForward:
+    """The rest-forward stage raises as reorient_rest_forward raises on a
+    clip whose rest forward is the default (#234)."""
+
+    @pytest.mark.parametrize("on_incompatible", ["drop", "raise"])
+    @pytest.mark.parametrize("target", ["default", "other"])
+    @pytest.mark.parametrize(
+        ("make", "default", "other"),
+        HARMONIZE_NO_PAIR_CLIPS.values(),
+        ids=HARMONIZE_NO_PAIR_CLIPS,
+    )
+    def test_a_default_rest_forward_raises(self, make, default, other, target, on_incompatible):
+        from pybvh.batch import harmonize
+
+        clip = make()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(ValueError, match="finds none"):
+                harmonize(
+                    [clip],
+                    target_rest_forward=default if target == "default" else other,
+                    on_incompatible=on_incompatible,
+                )
+
+    @pytest.mark.parametrize(
+        ("make", "default", "other"),
+        HARMONIZE_NO_PAIR_CLIPS.values(),
+        ids=HARMONIZE_NO_PAIR_CLIPS,
+    )
+    def test_without_target_rest_forward_the_clip_passes(self, make, default, other):
+        from pybvh.batch import harmonize
+
+        clip = make()
+        # Both clips hold joints in an order other than XYZ, so that stage runs.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            out, report = harmonize(
+                [clip],
+                target_rest_up=clip.rest_up,
+                target_euler_order="XYZ",
+                return_report=True,
+            )
+        assert report.kept_indices == [0]
+        assert report.applied_stages == [{"euler_order": "→XYZ"}]
+        np.testing.assert_allclose(out[0].node_positions(), clip.node_positions(), atol=1e-9)
+
+    def test_lr_geometry_gets_the_stage_once(self, bvh_example):
+        from pybvh.batch import harmonize
+
+        # bvh_test1.bvh faces +y about rest up +z, read from its L/R geometry.
+        assert bvh_example.orientation_report.rest_forward_source == "lr_geometry"
+        assert (bvh_example.rest_up, bvh_example.rest_forward) == ("+z", "+y")
+        once, first = harmonize([bvh_example], target_rest_forward="-x", return_report=True)
+        assert first.applied_stages == [{"rest_forward": "+y→-x"}]
+        assert once[0].rest_forward == "-x"
+        twice, second = harmonize(once, target_rest_forward="-x", return_report=True)
+        assert second.applied_stages == [{}]
+        assert twice[0] == once[0]
+
+
 class TestHarmonizeSummaryFormat:
     """Tests for the summary UserWarning text."""
 

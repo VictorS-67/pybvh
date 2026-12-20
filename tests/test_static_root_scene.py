@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 from six_channel_fixtures import blender_style_text
 
-from pybvh import read_bvh_file, transforms
+from pybvh import harmonize, read_bvh_file, transforms
 
 CORPUS = Path(__file__).resolve().parent.parent / "bvh_data" / "synthetic"
 
@@ -156,3 +156,129 @@ class TestAChildThatCannotMove:
             "a root that moves, but 'Prop' declares no position channels, so it cannot move "
             "with the others."
         )
+
+
+# Each rest reorientation, as one call on a clip, with the rest axes it
+# gives. The rest pose of ik_targets_static_root has rest up +y and rest
+# forward +z.
+REORIENTATIONS = {
+    "reorient_rest_up('+z')": (lambda b: b.reorient_rest_up("+z"), {"rest_up": "+z"}),
+    "reorient_rest_up('-x')": (lambda b: b.reorient_rest_up("-x"), {"rest_up": "-x"}),
+    "reorient_rest_forward('+x')": (
+        lambda b: b.reorient_rest_forward("+x"),
+        {"rest_up": "+y", "rest_forward": "+x"},
+    ),
+    "reorient_rest_forward('-z')": (
+        lambda b: b.reorient_rest_forward("-z"),
+        {"rest_up": "+y", "rest_forward": "-z"},
+    ),
+    "transforms.reorient_rest_up, in place": (
+        _in_place(transforms.reorient_rest_up, "+z"),
+        {"rest_up": "+z"},
+    ),
+    "transforms.reorient_rest_forward, in place": (
+        _in_place(transforms.reorient_rest_forward, "+x"),
+        {"rest_forward": "+x"},
+    ),
+    "harmonize(target_rest_up=..., target_rest_forward=...)": (
+        lambda b: harmonize([b], target_rest_up="+z", target_rest_forward="+x", verbose=False)[0],
+        {"rest_up": "+z", "rest_forward": "+x"},
+    ),
+}
+
+
+def _child_translations(clip):
+    """The translations of the children of *clip*'s static root, shape
+    ``(F, K, 3)``."""
+    columns = [clip.fk_topology.translation_idx[clip.nodes.index(c)] for c in clip.root.children]
+    return clip.joint_translations[:, columns]
+
+
+class TestTheRestReorientations:
+    """``reorient_rest_up`` and ``reorient_rest_forward``, and ``harmonize``
+    through them, turn the rest pose of a static-root clip and keep its
+    motion where it is. ``extract_subtree`` is no oracle here: the rest pose
+    of a cut IK target gives no up of its own."""
+
+    @pytest.mark.parametrize(
+        ("reorient", "axes"), list(REORIENTATIONS.values()), ids=list(REORIENTATIONS)
+    )
+    def test_every_world_position_stays(self, static_clip, reorient, axes):
+        source, _ = static_clip
+        np.testing.assert_allclose(
+            reorient(source.copy()).node_positions(), source.node_positions(), rtol=0, atol=1e-9
+        )
+
+    @pytest.mark.parametrize(
+        ("reorient", "axes"), list(REORIENTATIONS.values()), ids=list(REORIENTATIONS)
+    )
+    def test_the_rest_pose_takes_the_target_axes(self, static_clip, reorient, axes):
+        source, _ = static_clip
+        turned = reorient(source.copy())
+        assert {name: getattr(turned, name) for name in axes} == axes
+
+    @pytest.mark.parametrize(
+        ("reorient", "axes"), list(REORIENTATIONS.values()), ids=list(REORIENTATIONS)
+    )
+    def test_the_childrens_translations_stay(self, static_clip, reorient, axes):
+        source, _ = static_clip
+        np.testing.assert_array_equal(
+            _child_translations(reorient(source.copy())), _child_translations(source)
+        )
+
+    @pytest.mark.parametrize(
+        ("reorient", "axes"), list(REORIENTATIONS.values()), ids=list(REORIENTATIONS)
+    )
+    def test_the_static_root_stays_at_its_offset_with_no_rotation(
+        self, static_clip, reorient, axes
+    ):
+        source, _ = static_clip
+        turned = reorient(source.copy())
+        assert turned.root.is_static()
+        np.testing.assert_array_equal(turned.root.offset, source.root.offset)
+        np.testing.assert_array_equal(turned.root_pos, source.root_pos)
+        np.testing.assert_array_equal(turned.joint_angles[:, 0], np.zeros((source.frame_count, 3)))
+
+    @pytest.mark.parametrize(
+        ("reorient", "axes"), list(REORIENTATIONS.values()), ids=list(REORIENTATIONS)
+    )
+    def test_the_static_root_is_written_back_at_its_offset_with_no_channel(
+        self, static_clip, reorient, axes, tmp_path
+    ):
+        source, offset_line = static_clip
+        reorient(source.copy()).write(tmp_path / "turned.bvh")
+        lines = [line.strip() for line in (tmp_path / "turned.bvh").read_text().splitlines()]
+        assert lines[1:5] == ["ROOT __0", "{", f"OFFSET {offset_line}", "CHANNELS 0"]
+
+    @pytest.mark.parametrize(
+        ("reorient", "axes"), list(REORIENTATIONS.values()), ids=list(REORIENTATIONS)
+    )
+    def test_the_file_written_reads_back_to_the_same_world_positions(
+        self, static_clip, reorient, axes, tmp_path
+    ):
+        # The file holds 6 decimals. World up is given: the turned rest pose
+        # disagrees with the motion, which the guess would warn of.
+        source, _ = static_clip
+        reorient(source.copy()).write(tmp_path / "turned.bvh")
+        np.testing.assert_allclose(
+            read_bvh_file(tmp_path / "turned.bvh", world_up=source.world_up).node_positions(),
+            source.node_positions(),
+            rtol=0,
+            atol=1e-4,
+        )
+
+    @pytest.mark.parametrize(
+        ("reorient", "axes"), list(REORIENTATIONS.values()), ids=list(REORIENTATIONS)
+    )
+    def test_a_child_that_cannot_move_is_named_and_the_clip_left_unchanged(
+        self, reorient, axes, tmp_path
+    ):
+        # In blender_style_text, the prop below the static root declares
+        # rotation channels only.
+        path = tmp_path / "blender_style.bvh"
+        path.write_text(blender_style_text(3))
+        clip = read_bvh_file(path)
+        before = clip.copy()
+        with pytest.raises(ValueError, match="'Prop' declares no position channels"):
+            reorient(clip)
+        assert clip == before

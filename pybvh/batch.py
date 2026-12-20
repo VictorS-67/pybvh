@@ -299,6 +299,12 @@ def harmonize(
     rest up, which is the target one by then. Euler-order re-expression runs last because it only
     rewrites channel layout, not geometry.
 
+    On a clip with a static root (``CHANNELS 0``), the rest-up and
+    rest-forward stages keep the FK positions too: each child of the root
+    takes the compensating rotation that a root that moves takes, as
+    :func:`~pybvh.transforms.reorient_rest_up` and
+    :func:`~pybvh.transforms.reorient_rest_forward` describe.
+
     Any of the ``reference`` / ``target_*`` kwargs may be ``None`` to
     skip that stage. Passing all as ``None`` returns a shallow copy of
     ``clips`` (no-op).
@@ -368,7 +374,9 @@ def harmonize(
         ``on_incompatible='raise'`` and a clip mismatches ``reference``,
         if ``target_fps`` is not a positive finite number, or if
         ``target_fps`` is given and a clip's ``frame_time`` is 0
-        (unset).
+        (unset). A stage raises as its operation raises, for instance
+        the rest-up stage on a static root with a child that declares
+        no position channels.
     """
     if on_incompatible not in ("drop", "raise"):
         raise ValueError(f"on_incompatible must be 'drop' or 'raise', got {on_incompatible!r}")

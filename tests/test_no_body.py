@@ -114,6 +114,8 @@ BODY_LEVEL = {
     "mirror": lambda b: mirror(b),
     "mirror(lateral='x')": lambda b: mirror(b, lateral="x"),
     "mirror, the pairs of one figure given": lambda b: mirror(b, lr_mapping=FIRST_FIGURE_PAIRS),
+    "reorient_rest_up": lambda b: b.reorient_rest_up("+z"),
+    "reorient_rest_forward": lambda b: b.reorient_rest_forward("+x"),
 }
 
 

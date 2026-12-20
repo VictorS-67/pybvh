@@ -1202,11 +1202,12 @@ def mirror(
 def _apply_similarity_to_joints(
     angles: npt.NDArray[np.float64],
     joints: list,
-    R_left: npt.NDArray[np.float64],
+    R_left: npt.NDArray[np.float64] | None,
     R_right: npt.NDArray[np.float64],
     joint_indices=None,
 ) -> None:
-    """Apply ``R_j' = R_left @ R_j @ R_right`` to selected joints, in place.
+    """Apply ``R_j' = R_left @ R_j @ R_right`` to selected joints, in place;
+    ``R_j' = R_j @ R_right`` when *R_left* is ``None``.
 
     Uses the per-joint-order overload of ``euler_to_rotmat`` /
     ``rotmat_to_euler`` so both conversions vectorize across the
@@ -1216,48 +1217,62 @@ def _apply_similarity_to_joints(
         joint_indices = list(range(len(joints)))
     else:
         joint_indices = list(joint_indices)
+    if not joint_indices:
+        return
 
     sel = np.asarray(joint_indices)
     per_joint = [_euler_order(joints[j]) for j in joint_indices]
 
     block = angles[:, sel]  # (F, G, 3)
     R_j = rotations.euler_to_rotmat(block, per_joint)  # (F, G, 3, 3)
-    R_j_new = R_left @ R_j @ R_right
+    R_j_new = R_j @ R_right if R_left is None else R_left @ R_j @ R_right
     angles[:, sel] = rotations.rotmat_to_euler(R_j_new, per_joint)
 
 
-def _reorient_rest(target: Bvh, R_fix: npt.NDArray[np.float64]) -> None:
+def _reorient_rest(target: Bvh, R_fix: npt.NDArray[np.float64], tops: _SceneTops) -> None:
     """Rotate rest-pose offsets and joint translations by ``R_fix``,
     compensating rotations in place.
 
     Shared core of :func:`reorient_rest_up` and
     :func:`reorient_rest_forward`.  FK positions are unchanged:
-    the root rotation absorbs the inverse (``R_root' = R_root @ R_fixᵀ``)
-    and every other joint gets the similarity transform
-    ``R_j' = R_fix @ R_j @ R_fixᵀ``.  ``root_pos`` and ``world_up`` are
-    not touched (the world frame is unchanged).
+    each top joint of *tops* absorbs the inverse
+    (``R_top' = R_top @ R_fixᵀ``) and every other joint gets the
+    similarity transform ``R_j' = R_fix @ R_j @ R_fixᵀ``.  ``root_pos``
+    and ``world_up`` are not touched (the world frame is unchanged). On a
+    static root (``CHANNELS 0``), the top joints are its children: their
+    translations stay, as ``root_pos`` stays, and so do the static root's
+    offset and its zero rotation.
     """
     R_fix_inv = R_fix.T  # orthogonal → inverse = transpose
 
     # 1. Rotate all offsets, and the translations that stand in for them
     motion = target._motion_on_skeleton()
-    target._replace_offsets(
-        target._offsets() @ R_fix.T, translations=motion["joint_translations"] @ R_fix.T
-    )
+    offsets = target._offsets() @ R_fix.T
+    translations = motion["joint_translations"] @ R_fix.T
+    if tops.translation_columns is not None:
+        # A static root and its children's translations place the top
+        # joints in the world, as root_pos places a root that moves.
+        assert tops.static_offset is not None  # set with translation_columns
+        offsets[0] = tops.static_offset
+        translations[:, tops.translation_columns] = motion["joint_translations"][
+            :, tops.translation_columns
+        ]
+    target._replace_offsets(offsets, translations=translations)
 
     # 2. Compensate joint rotations so FK positions are unchanged
     joints = [n for n in target.nodes if not n.is_end_site()]
     angles_copy = motion["joint_angles"].copy()
 
-    # Root (index 0): right-multiply by R_fix_inv only
-    root_order = "".join(joints[0].rot_channels)  # type: ignore[attr-defined]
-    R_root = rotations.euler_to_rotmat(angles_copy[:, 0], root_order)
-    angles_copy[:, 0] = rotations.rotmat_to_euler(R_root @ R_fix_inv, root_order)
-
-    # All other joints: full similarity
+    # Top joints: right-multiply by R_fix_inv only
     _apply_similarity_to_joints(
-        angles_copy, joints, R_fix, R_fix_inv, joint_indices=range(1, len(joints))
+        angles_copy, joints, None, R_fix_inv, joint_indices=tops.angle_columns
     )
+
+    # All other joints but a static root, whose row stays zero: full similarity
+    first = 0 if tops.translation_columns is None else 1
+    tops_set = set(tops.angle_columns.tolist())
+    others = [j for j in range(first, len(joints)) if j not in tops_set]
+    _apply_similarity_to_joints(angles_copy, joints, R_fix, R_fix_inv, joint_indices=others)
 
     target._set_motion(joint_angles=angles_copy)
 
@@ -1379,6 +1394,12 @@ def reorient_rest_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | None
 
     The rotation is chosen as :func:`reorient_world_up` chooses it.
 
+    On a static root (``CHANNELS 0``), each child of the root takes the
+    compensating rotation that a root that moves takes, and keeps its
+    translation, as ``root_pos`` stays; its offset turns with the rest
+    pose. The static root keeps its offset and its zero rotation, so the
+    FK positions are unchanged here too.
+
     Parameters
     ----------
     bvh : Bvh
@@ -1401,10 +1422,12 @@ def reorient_rest_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | None
     ------
     ValueError
         If the rest pose is degenerate (no up axis can be inferred), or
-        if the root is static (``CHANNELS 0``): the root would have to
-        take the inverse turn, and a static root does not rotate.
+        the clip has no body (:attr:`~pybvh.Bvh.body_anchor` is ``None``),
+        whose error names the candidates; or if the root is static and a
+        child of it declares no position channels, naming it: its position
+        is its offset, which turns with the rest pose.
     """
-    bvh._refuse_static_root("reorient_rest_up turns the root to keep the motion in place")
+    tops = _scene_tops(bvh, "reorient_rest_up")
     current_rest_up = _required_rest_up(bvh)
     new_up = _validate_axis_string(new_up)
 
@@ -1414,7 +1437,7 @@ def reorient_rest_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | None
         return None if inplace else target
 
     R = rotations._axis_aligned_rotation(_axis_to_vector(current_rest_up), _axis_to_vector(new_up))
-    _reorient_rest(target, R)
+    _reorient_rest(target, R, tops)
     return None if inplace else target
 
 
@@ -1433,6 +1456,12 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
     whatever :attr:`~pybvh.bvh.Bvh.world_up` is, so ``rest_up`` is the
     same afterwards and :attr:`~pybvh.bvh.Bvh.rest_forward` is
     ``new_forward``. ``new_forward`` must not be parallel to ``rest_up``.
+
+    On a static root (``CHANNELS 0``), each child of the root takes the
+    compensating rotation that a root that moves takes, and keeps its
+    translation, as ``root_pos`` stays; its offset turns with the rest
+    pose. The static root keeps its offset and its zero rotation, so the
+    FK positions are unchanged here too.
 
     Parameters
     ----------
@@ -1456,13 +1485,15 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
     Raises
     ------
     ValueError
-        If the rest pose is degenerate (no up axis can be inferred),
-        ``new_forward`` is parallel to ``rest_up``, or the root is static
-        (``CHANNELS 0``): the root would have to take the inverse turn,
-        and a static root does not rotate.
+        If the rest pose is degenerate (no up axis can be inferred), the
+        clip has no body (:attr:`~pybvh.Bvh.body_anchor` is ``None``),
+        whose error names the candidates, or ``new_forward`` is parallel
+        to ``rest_up``; or if the root is static and a child of it
+        declares no position channels, naming it: its position is its
+        offset, which turns with the rest pose.
     """
     new_forward = _validate_axis_string(new_forward)
-    bvh._refuse_static_root("reorient_rest_forward turns the root to keep the motion in place")
+    tops = _scene_tops(bvh, "reorient_rest_forward")
     rest_up = _required_rest_up(bvh)
     if rest_up[1] == new_forward[1]:
         raise ValueError(f"new_forward ({new_forward}) cannot be parallel to rest_up ({rest_up})")
@@ -1477,5 +1508,5 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
     R = rotations._axis_aligned_rotation(
         _axis_to_vector(current_fwd), _axis_to_vector(new_forward), about=_axis_to_vector(rest_up)
     )
-    _reorient_rest(target, R)
+    _reorient_rest(target, R, tops)
     return None if inplace else target

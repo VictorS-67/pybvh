@@ -188,14 +188,6 @@ class TestOffsetEdits:
 
 
 class TestReorientation:
-    def test_reorient_rest_up_refuses(self, clip):
-        with pytest.raises(ValueError, match=_STATIC):
-            clip.reorient_rest_up("+z")
-
-    def test_reorient_rest_forward_refuses(self, clip):
-        with pytest.raises(ValueError, match=_STATIC):
-            clip.reorient_rest_forward("+x")
-
     def test_reorient_world_up_turns_the_root_with_the_world(self, clip):
         clip.world_up = "+y"
         turned = clip.reorient_world_up("+z")

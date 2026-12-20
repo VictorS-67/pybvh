@@ -1406,8 +1406,8 @@ def _required_rest_up(bvh: Bvh) -> str:
     return rest_up
 
 
-def _measured_rest_forward(bvh: Bvh) -> str:
-    """*bvh*'s rest forward, for a turn of it, which a default cannot start.
+def _required_rest_forward(bvh: Bvh) -> str:
+    """*bvh*'s rest forward, for a turn of it: refused when it is the house default.
 
     Read from the orientation report, not :attr:`~pybvh.bvh.Bvh.rest_forward`,
     so that a refused clip gets the error alone, not the default's warning
@@ -1577,7 +1577,7 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
     if rest_up[1] == new_forward[1]:
         raise ValueError(f"new_forward ({new_forward}) cannot be parallel to rest_up ({rest_up})")
 
-    current_fwd = _measured_rest_forward(bvh)
+    current_fwd = _required_rest_forward(bvh)
 
     target = bvh if inplace else bvh.copy()
 

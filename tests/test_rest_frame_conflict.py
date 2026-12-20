@@ -46,6 +46,8 @@ def _hand(rest_forward):
 # Each conflicted clip, with the stated axis, the axis it conflicts with,
 # and what the message must name as the fixes.
 PAIRS_FIXES = ("bvh.lr_mapping = ", "bvh.rest_forward = None")
+# mirror(lr_mapping=)'s own conflict: the fixes of that call.
+GIVEN_PAIRS_FIXES = ("`lr_mapping=`", "`lateral=`", "bvh.rest_forward = None")
 REST_UP_FIXES = ("bvh.rest_up = ",)
 CONFLICTS = {
     "pairs, by axis": (lambda: _body("+x"), "'+x'", "'+y'", PAIRS_FIXES),
@@ -296,12 +298,36 @@ class TestMirrorWithGivenPairs:
         clip.rest_forward = rest_forward
         return clip
 
+    @staticmethod
+    def _check_given_pairs_message(message, stated, other):
+        # The clip's own pairs and lr_mapping are not at fault, and the clip
+        # is refused by this call only: the fixes are those of the call.
+        _check_message(message, stated, other, GIVEN_PAIRS_FIXES)
+        assert "bvh.lr_mapping" not in message
+        assert "every operation" not in message
+
     def test_it_raises_the_conflict(self):
         clip = self._nameless("+x")
         assert clip.orientation_report.rest_frame_conflict is None
         with pytest.raises(ValueError, match="you stated") as raised:
             clip.mirror(lr_mapping={"J2": "J3"})
-        _check_message(str(raised.value), "'+x'", "rest left '-x'", PAIRS_FIXES)
+        self._check_given_pairs_message(str(raised.value), "'+x'", "rest left '-x'")
+
+    def test_a_forward_along_the_rest_up_of_the_pairs_raises(self):
+        # The nameless rig with no named up joint and wide hips: its rest
+        # up is '+x', from its largest spread, so a stated '+y' conflicts
+        # with nothing; J2 / J3 are a leg pair, which gives rest up '+y'.
+        table = make_nameless_lr_bvh().to_node_table()
+        for row in table:
+            row["name"] = {"Hips": "J0", "Spine": "J1"}.get(row["name"], row["name"])
+            if row["name"] in ("J2", "J3"):
+                row["offset"] = [-30.0 if row["name"] == "J2" else 30.0, -5.0, 0.0]
+        clip = make_nameless_lr_bvh().copy(nodes=table)
+        clip.rest_forward = "+y"
+        assert clip.orientation_report.rest_frame_conflict is None
+        with pytest.raises(ValueError, match="you stated") as raised:
+            clip.mirror(lr_mapping={"J2": "J3"})
+        self._check_given_pairs_message(str(raised.value), "'+y'", "'+y' (source 'leg_pair')")
 
     def test_pairs_that_agree_answer(self):
         mirrored = self._nameless("-z").mirror(lr_mapping={"J2": "J3"})

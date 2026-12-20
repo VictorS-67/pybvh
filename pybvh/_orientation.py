@@ -1582,7 +1582,11 @@ class OrientationReport:
 
 
 def _rest_frame_conflict(
-    stated_rest_forward: str | None, rest_up: _RestUp | None, rest_left: str | None
+    stated_rest_forward: str | None,
+    rest_up: _RestUp | None,
+    rest_left: str | None,
+    *,
+    given_pairs: bool = False,
 ) -> str | None:
     """The sentence that refuses a stated rest forward pybvh cannot honour,
     ``None`` when it can (ADR 0013).
@@ -1593,19 +1597,43 @@ def _rest_frame_conflict(
     since ``mirror`` reflects across the plane of the pairs; and a stated
     forward along a computed rest up. A stated rest up along it is
     refused at assignment, so a rest up it lies along is pybvh's reading.
+
+    With *given_pairs*, *rest_up* and *rest_left* are read with the pairs
+    of the ``lr_mapping=`` given to ``mirror``, not the clip's: the
+    sentence refuses that call alone, and names the fixes of the call.
     """
     if stated_rest_forward is None or rest_up is None:
         return None
-    refused = (
-        "pybvh overrules neither, so every operation that reads rest forward, "
-        "rest left or the facing refuses this clip"
-    )
+    if given_pairs:
+        pairs = "the left/right pairs of the lr_mapping= given to mirror()"
+        read_with = f" with {pairs}"
+        refused = (
+            "pybvh overrules neither, so mirror() refuses these pairs, though this "
+            "clip's orientation_report holds no conflict"
+        )
+        along_fix = pairs_fix = (
+            "Correct the given `lr_mapping=`, pass `lateral=` to mirror across an "
+            "axis you choose, or return to pybvh's reading with "
+            "`bvh.rest_forward = None`."
+        )
+    else:
+        pairs = "this skeleton's left/right pairs"
+        read_with = ""
+        refused = (
+            "pybvh overrules neither, so every operation that reads rest forward, "
+            "rest left or the facing refuses this clip"
+        )
+        along_fix = "State the rest up as well, `bvh.rest_up = ...`."
+        pairs_fix = (
+            "Correct the pairs with `bvh.lr_mapping = {...}`, or return to the "
+            "measured axis with `bvh.rest_forward = None`."
+        )
     if stated_rest_forward[1] == rest_up.axis[1]:
         return (
             f"The rest forward you stated, {stated_rest_forward!r}, lies along the "
-            f"rest up pybvh reads from the rest pose, {rest_up.axis!r} (source "
-            f"{rest_up.source!r}), and the rest pose cannot face along its own up; "
-            f"{refused}. State the rest up as well, `bvh.rest_up = ...`."
+            f"rest up pybvh reads from the rest pose{read_with}, {rest_up.axis!r} "
+            f"(source {rest_up.source!r}), and the rest pose cannot face along its "
+            f"own up; {refused}. {along_fix}"
         )
     if rest_left is None:
         return None
@@ -1613,11 +1641,9 @@ def _rest_frame_conflict(
     if measured == stated_rest_forward:
         return None
     return (
-        f"The rest forward you stated, {stated_rest_forward!r}, contradicts this "
-        f"skeleton's left/right pairs: they give rest left {rest_left!r}, so against "
-        f"rest up {rest_up.axis!r} the rest pose faces {measured!r}; {refused}. "
-        f"Correct the pairs with `bvh.lr_mapping = {{...}}`, or return to the "
-        f"measured axis with `bvh.rest_forward = None`."
+        f"The rest forward you stated, {stated_rest_forward!r}, contradicts {pairs}: "
+        f"they give rest left {rest_left!r}, so against rest up {rest_up.axis!r} the "
+        f"rest pose faces {measured!r}; {refused}. {pairs_fix}"
     )
 
 

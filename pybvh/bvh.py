@@ -2636,8 +2636,8 @@ class Bvh:
         pairs meet at. Refuses a clip whose stated rest forward pybvh
         cannot honour, as :meth:`_forward_orientation` does, whatever
         *mapping* is; and a stated rest forward that the pairs of
-        *mapping* contradict, with the sentence of the report's conflict
-        for them (ADR 0013).
+        *mapping* contradict, with a sentence that names the given
+        ``lr_mapping=`` and the fixes of the call (ADR 0013).
         """
         self._forward_orientation()
         skeleton = self._rest_skeleton()._replace(
@@ -2647,7 +2647,9 @@ class Bvh:
             None if self._body_anchor_setting is not None else _find_body_anchor(skeleton)
         )
         rest_up, rest_left = _infer_rest_up_and_left(skeleton, anchor)
-        conflict = _rest_frame_conflict(self._rest_forward_setting, rest_up, rest_left)
+        conflict = _rest_frame_conflict(
+            self._rest_forward_setting, rest_up, rest_left, given_pairs=True
+        )
         if conflict is not None:
             raise ValueError(conflict)
         return rest_left

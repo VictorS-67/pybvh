@@ -342,7 +342,9 @@ def harmonize(
         Signed-axis string. Clips whose ``rest_forward`` differs are
         rotated via ``reorient_rest_forward`` so the rest pose faces a
         consistent direction across the dataset. A clip whose
-        ``rest_forward`` is the default raises (see Raises).
+        ``rest_forward`` is the default raises (see Raises); one whose
+        ``rest_forward`` you stated is turned from it, and the result
+        states the target.
     target_euler_order : str or None
         Three-character order like ``'XYZ'`` / ``'ZYX'``. When set,
         clips with any joint whose Euler order differs are re-expressed
@@ -440,10 +442,12 @@ def harmonize(
             b = b.reorient_rest_up(target_rest_up)
             stages["rest_up"] = f"{old_rest_up}→{target_rest_up}"
         if target_rest_forward is not None:
-            # rest_forward is read only with L/R geometry, where it does not
-            # warn; without it, reorient_rest_forward refuses the clip, the
-            # default axis included.
-            old_rest_forward = b.rest_forward if b.has_lr_geometry else None
+            # rest_forward is read only when it is stated or measured, where
+            # it does not warn; on the default, reorient_rest_forward refuses
+            # the clip, the default axis included.
+            old_rest_forward = (
+                None if b.orientation_report.rest_forward_source == "default" else b.rest_forward
+            )
             if old_rest_forward != target_rest_forward:
                 b = b.reorient_rest_forward(target_rest_forward)
                 stages["rest_forward"] = f"{old_rest_forward}→{target_rest_forward}"

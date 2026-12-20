@@ -9,12 +9,15 @@ turn the rest pose, which they refuse on the house default (#234).
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 
+import numpy as np
 import pytest
 from default_rest_forward_clips import hand
 
-from pybvh import Bvh, nodes_from_table, read_bvh_directory, read_bvh_file
+from pybvh import Bvh, nodes_from_table, read_bvh_directory, read_bvh_file, transforms
+from pybvh.batch import harmonize
 
 BVH_DIR = Path(__file__).parent.parent / "bvh_data"
 
@@ -137,3 +140,100 @@ class TestAtLoad:
     def test_an_invalid_axis_raises(self):
         with pytest.raises(ValueError, match="Axis must be one of"):
             read_bvh_file(self.PATH, rest_forward="+w")
+
+
+REST_FORWARD_CALLS = {
+    "function": lambda clip, target: transforms.reorient_rest_forward(clip, target),
+    "function, in place": lambda clip, target: transforms.reorient_rest_forward(
+        clip, target, inplace=True
+    ),
+    "method": lambda clip, target: clip.reorient_rest_forward(target),
+    "method, in place": lambda clip, target: clip.reorient_rest_forward(target, inplace=True),
+}
+
+
+def _turned(call, clip, target):
+    """The clip *call* returns, or *clip* itself when it turns in place."""
+    result = call(clip, target)
+    return clip if result is None else result
+
+
+# The hand's rest pose turned about rest up +x from -y to +z: a quarter
+# turn that sends -y to +z and +z to +y, so Index1's offset (4, 0, 1.5)
+# becomes (4, 1.5, 0).
+TURNED_INDEX1_OFFSET = [4, 1.5, 0]
+
+
+class TestTurnFromAStatedRestForward:
+    """A stated rest forward is what reorient_rest_forward and
+    harmonize(target_rest_forward=) turn the hand from, where they refuse
+    its default (#234)."""
+
+    @pytest.mark.parametrize("call", REST_FORWARD_CALLS.values(), ids=REST_FORWARD_CALLS)
+    def test_reorient_rest_forward_turns_the_rest_pose(self, call):
+        clip = hand()
+        clip.rest_forward = "-y"
+        positions = clip.node_positions()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            turned = _turned(call, clip, "+z")
+        report = turned.orientation_report
+        assert (report.rest_forward, report.rest_forward_source) == ("+z", "set")
+        assert (report.rest_up, report.rest_up_source) == ("+x", "largest_spread")
+        np.testing.assert_allclose(turned.nodes[1].offset, TURNED_INDEX1_OFFSET, atol=1e-12)
+        np.testing.assert_allclose(turned.node_positions(), positions, atol=1e-9)
+
+    def test_the_source_keeps_its_stated_rest_forward(self):
+        clip = hand()
+        clip.rest_forward = "-y"
+        clip.reorient_rest_forward("+z")
+        assert clip.rest_forward == "-y"
+
+    def test_a_target_equal_to_the_stated_axis_leaves_the_clip(self):
+        clip = hand()
+        clip.rest_forward = "-y"
+        turned = clip.reorient_rest_forward("-y")
+        assert turned == clip
+        assert turned.orientation_report.rest_forward_source == "set"
+
+    def test_harmonize_turns_the_rest_pose(self):
+        clip = hand()
+        clip.rest_forward = "-y"
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            out, report = harmonize([clip], target_rest_forward="+z", return_report=True)
+        turned = out[0]
+        assert report.applied_stages == [{"rest_forward": "-y→+z"}]
+        assert turned.rest_forward == "+z"
+        assert turned.orientation_report.rest_forward_source == "set"
+        np.testing.assert_allclose(turned.nodes[1].offset, TURNED_INDEX1_OFFSET, atol=1e-12)
+        np.testing.assert_allclose(turned.node_positions(), clip.node_positions(), atol=1e-9)
+
+    def test_harmonize_to_the_stated_axis_applies_no_stage(self):
+        clip = hand()
+        clip.rest_forward = "-y"
+        out, report = harmonize([clip], target_rest_forward="-y", return_report=True)
+        assert report.applied_stages == [{}]
+        assert out[0] == clip
+
+
+class TestTheDefaultPointsToTheSetting:
+    """Without a stated forward the hand still gets the default and its
+    refusal; both now name ``bvh.rest_forward = ...``, after ``lr_mapping``,
+    which a body whose joint names pybvh does not recognise needs first."""
+
+    def test_reading_the_default_warns_and_names_both_ways_out(self):
+        clip = hand()
+        with pytest.warns(UserWarning, match="No usable left/right geometry") as caught:
+            assert clip.rest_forward == "+y"
+        message = str(caught[0].message)
+        assert message.index("`bvh.lr_mapping = {...}`") < message.index("`bvh.rest_forward = ...`")
+
+    @pytest.mark.parametrize("call", REST_FORWARD_CALLS.values(), ids=REST_FORWARD_CALLS)
+    def test_the_refusal_names_both_ways_out(self, call):
+        clip = hand()
+        with pytest.raises(ValueError, match="finds none") as raised:
+            call(clip, "+z")
+        message = str(raised.value)
+        assert message.index("`bvh.lr_mapping = ") < message.index("`bvh.rest_forward = ...`")
+        assert "rest up '+x'" in message

@@ -1218,7 +1218,9 @@ def _warn_rest_forward_defaulted(rest_forward: str, rest_up: str | None) -> None
         f"{rest_forward!r}, the arbitrary-but-stable axis for {keyed_on}. "
         f"rest_forward, rest_forward_axis and the heading root_trajectory "
         f"builds on it are a default here, not a property of this file. "
-        f"Set `bvh.lr_mapping = {{...}}` to fix it; "
+        f"Set `bvh.lr_mapping = {{...}}` to fix it, or, on a skeleton with no "
+        f"left and right joints, state the axis it faces with "
+        f"`bvh.rest_forward = ...`; "
         f"`bvh.orientation_report.rest_forward_source` is 'default' here.",
         UserWarning,
         stacklevel=user_stacklevel(),

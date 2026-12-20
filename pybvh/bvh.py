@@ -424,7 +424,7 @@ def _mapped_axis(axis_map: npt.NDArray[np.float64], axis: str) -> str:
     """The signed axis string *axis* mapped by *axis_map*, an axis-aligned
     orthogonal map (a rotation or a reflection) that an edit applies to the
     scene or to the offsets: how a clip carries an axis through an edit
-    (:meth:`Bvh._carry_world_up`)."""
+    (:meth:`Bvh._carry_world_up`, :meth:`Bvh._carry_rest_frame`)."""
     carried = _get_main_direction(axis_map @ _axis_to_vector(axis))
     assert carried is not None  # an orthogonal map keeps a unit vector unit
     return carried
@@ -2389,7 +2389,10 @@ class Bvh:
         to :func:`~pybvh.read_bvh_file` (or :meth:`from_file`,
         :func:`~pybvh.read_bvh_directory`, ``Bvh(...)``) to state it at
         load. The axis you stated is the rest forward, and
-        :attr:`orientation_report` gives the source ``"set"``. Assign
+        :attr:`orientation_report` gives the source ``"set"``:
+        :meth:`reorient_rest_forward` and
+        ``harmonize(target_rest_forward=...)`` then turn the rest pose
+        from it, and the clip they return states their target. Assign
         ``None`` or ``'auto'`` to return to pybvh's reading of the rest
         pose, as ``world_up = None`` returns to the guess. Setting it, or
         returning to pybvh's reading, leaves :attr:`world_up` as it was:
@@ -2439,6 +2442,19 @@ class Bvh:
         else:
             self._rest_forward_setting = _validate_axis_string(value)
         self._derived.rest_forward_changed()
+
+    def _carry_rest_frame(self, rest_map: npt.NDArray[np.float64]) -> None:
+        """Carry the stated rest forward by ``rest_map``, the axis-aligned
+        orthogonal map (a rotation or a reflection) an edit applies to the
+        offsets.
+
+        The stated axis is the user's statement about the rest pose, so it
+        is mapped with the offsets and stays set: a turn of the rest pose
+        about rest up sends the old forward to the turn's target. Without
+        a stated axis, the rest pose is read again.
+        """
+        if self._rest_forward_setting is not None:
+            self.rest_forward = _mapped_axis(rest_map, self._rest_forward_setting)
 
     def _rest_left_of(self, mapping: dict[str, str] | None) -> str | None:
         """The rest pose's left for the pairs of *mapping*, against rest up.

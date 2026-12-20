@@ -1435,7 +1435,7 @@ def _required_rest_forward(bvh: Bvh) -> str:
     """
     report = bvh._body_orientation()
     assert report.rest_forward is not None  # a clip with a body has one
-    if report.rest_forward_source == "lr_geometry":
+    if report.rest_forward_source != "default":
         return report.rest_forward
     default_note = (
         f"so its rest forward {report.rest_forward!r} is only the arbitrary-but-stable "
@@ -1448,9 +1448,10 @@ def _required_rest_forward(bvh: Bvh) -> str:
             f"the rest pose faces from a left/right pair of joints in the body, and "
             f"finds none, {default_note}. Name one pair, for example "
             f'`bvh.lr_mapping = {{"LeftArm": "RightArm"}}`, with these names '
-            f"replaced by a left and a right joint of this clip. A skeleton with no "
-            f"left and right joints cannot be turned yet "
-            f"(https://github.com/VictorS-67/pybvh/issues/237)."
+            f"replaced by a left and a right joint of this clip. On a skeleton with no "
+            f"left and right joints, state the axis its rest pose faces, one "
+            f"perpendicular to rest up {report.rest_up!r}, with `bvh.rest_forward = ...`, "
+            f"or pass `rest_forward=` to read_bvh_file."
         )
     raise ValueError(
         f"reorient_rest_forward cannot turn this clip: the left/right pairs of its "
@@ -1542,6 +1543,9 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
     whatever :attr:`~pybvh.bvh.Bvh.world_up` is, so ``rest_up`` is the
     same afterwards and :attr:`~pybvh.bvh.Bvh.rest_forward` is
     ``new_forward``. ``new_forward`` must not be parallel to ``rest_up``.
+    A rest forward you stated (``bvh.rest_forward = ...``) is the one the
+    turn starts from, and it turns with the rest pose: the result states
+    ``new_forward``, with the source ``"set"``.
 
     On a static root (``CHANNELS 0``), each child of the root takes the
     compensating rotation that a root that moves takes, and keeps its
@@ -1552,9 +1556,10 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
     Parameters
     ----------
     bvh : Bvh
-        Input motion. Its rest-pose forward and up are read from the rest
-        pose, as :attr:`~pybvh.bvh.Bvh.rest_forward` and
-        :attr:`~pybvh.bvh.Bvh.rest_up` report them.
+        Input motion. Its rest-pose forward and up are those
+        :attr:`~pybvh.bvh.Bvh.rest_forward` and
+        :attr:`~pybvh.bvh.Bvh.rest_up` report: stated, or read from the
+        rest pose.
     new_forward : str
         Target rest-pose forward axis, e.g. ``'+y'`` or ``'-z'``.
     inplace : bool, optional
@@ -1584,8 +1589,9 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
         from it would depend on which axis the house picked. The error
         names its cause and its way out. Either the body holds no L/R
         pair (none found, ``lr_mapping`` is ``None``, or its pairs lie
-        outside the body): name one pair in ``lr_mapping``; a skeleton
-        with no left and right joints cannot be turned yet (#237). Or the
+        outside the body): name one pair in ``lr_mapping``; on a skeleton
+        with no left and right joints, state its rest forward
+        (``bvh.rest_forward = ...``). Or the
         pairs of the body give no rest left once the part of their spread
         along ``rest_up`` is removed (it lies along ``rest_up``, or
         cancels): check ``rest_up`` (``reorient_rest_up`` turns it), or
@@ -1610,4 +1616,7 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
         _axis_to_vector(current_fwd), _axis_to_vector(new_forward), about=_axis_to_vector(rest_up)
     )
     _reorient_rest(target, R, moving)
+    # Last, once nothing can raise: a stated forward turns with the rest
+    # pose, onto new_forward.
+    target._carry_rest_frame(R)
     return None if inplace else target

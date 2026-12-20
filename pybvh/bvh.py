@@ -4965,7 +4965,7 @@ class Bvh:
             # Only the subtree's end sites are kept, and none is added, so
             # each kept node keeps its row of the node table as it is.
             position = {id(node): i for i, node in enumerate(self.nodes)}
-            ancestors = []
+            ancestors: list[int] = []
             walker = self.nodes[start].parent
             while walker is not None:
                 ancestors.insert(0, position[id(walker)])

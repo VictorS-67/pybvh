@@ -1551,6 +1551,15 @@ class OrientationReport:
         largest tree first; when the largest tree is kept, the meeting
         joints compared inside it. Empty for ``"set"`` and
         ``"default"``.
+    rest_frame_conflict : str or None
+        ``None``, or why pybvh cannot honour the rest forward the user
+        stated without overruling it: the L/R pairs give a ``rest_left``
+        whose ``rest_left × rest_up`` differs from it, by axis or sign;
+        or it lies along a ``rest_up`` pybvh read, not one the user
+        stated. The sentence is the error every operation that reads
+        rest forward, rest left or the facing raises on the clip, naming
+        both axes and the fixes; the report records it and does not
+        raise. ``None`` with nothing stated.
     """
 
     rest_up: str | None
@@ -1565,6 +1574,47 @@ class OrientationReport:
     body_anchor: BvhNode | None
     body_anchor_source: _BodyAnchorSource
     body_anchor_candidates: tuple[BvhNode, ...]
+    rest_frame_conflict: str | None
+
+
+def _rest_frame_conflict(
+    stated_rest_forward: str | None, rest_up: _RestUp | None, rest_left: str | None
+) -> str | None:
+    """The sentence that refuses a stated rest forward pybvh cannot honour,
+    ``None`` when it can (ADR 0013).
+
+    A fact the user set is never overruled by one pybvh reads, and two
+    readings cannot both win: a stated forward that the L/R pairs
+    contradict (rest left × rest up differs from it, by axis or sign),
+    since ``mirror`` reflects across the plane of the pairs; and a stated
+    forward along a computed rest up. A stated rest up along it is
+    refused at assignment, so a rest up it lies along is pybvh's reading.
+    """
+    if stated_rest_forward is None or rest_up is None:
+        return None
+    refused = (
+        "pybvh overrules neither, so every operation that reads rest forward, "
+        "rest left or the facing refuses this clip"
+    )
+    if stated_rest_forward[1] == rest_up.axis[1]:
+        return (
+            f"The rest forward you stated, {stated_rest_forward!r}, lies along the "
+            f"rest up pybvh reads from the rest pose, {rest_up.axis!r} (source "
+            f"{rest_up.source!r}), and the rest pose cannot face along its own up; "
+            f"{refused}. State the rest up as well, `bvh.rest_up = ...`."
+        )
+    if rest_left is None:
+        return None
+    measured = _infer_rest_forward(rest_left, rest_up.axis)
+    if measured == stated_rest_forward:
+        return None
+    return (
+        f"The rest forward you stated, {stated_rest_forward!r}, contradicts this "
+        f"skeleton's left/right pairs: they give rest left {rest_left!r}, so against "
+        f"rest up {rest_up.axis!r} the rest pose faces {measured!r}; {refused}. "
+        f"Correct the pairs with `bvh.lr_mapping = {{...}}`, or return to the "
+        f"measured axis with `bvh.rest_forward = None`."
+    )
 
 
 def _build_orientation_report(
@@ -1619,6 +1669,7 @@ def _build_orientation_report(
     rest_forward: str | None = None
     rest_forward_source: _RestForwardSource | None = None
     rest_up = rest_left = None
+    rest_frame_conflict = None
     if body_anchor.node is not None:
         rest_up, rest_left = _infer_rest_up_and_left(skeleton, body_anchor.node)
         if stated_rest_forward is not None:
@@ -1626,6 +1677,7 @@ def _build_orientation_report(
         else:
             rest_forward = _infer_rest_forward(rest_left, None if rest_up is None else rest_up.axis)
             rest_forward_source = "lr_geometry" if rest_left is not None else "default"
+        rest_frame_conflict = _rest_frame_conflict(stated_rest_forward, rest_up, rest_left)
     return OrientationReport(
         rest_up=None if rest_up is None else rest_up.axis,
         rest_up_source=None if rest_up is None else rest_up.source,
@@ -1639,6 +1691,7 @@ def _build_orientation_report(
         body_anchor=None if body_anchor.node is None else nodes[body_anchor.node],
         body_anchor_source=body_anchor.source,
         body_anchor_candidates=tuple(nodes[index] for index in body_anchor.candidates),
+        rest_frame_conflict=rest_frame_conflict,
     )
 
 

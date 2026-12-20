@@ -9805,6 +9805,7 @@ class TestOrientationReport:
             body_anchor=clip.root,
             body_anchor_source="lr_pairs",
             body_anchor_candidates=(clip.root,),
+            rest_frame_conflict=None,
         )
 
     def test_is_frozen(self, bvh_example):

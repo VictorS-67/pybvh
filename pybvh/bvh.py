@@ -2514,14 +2514,17 @@ class Bvh:
         :attr:`orientation_report` gives the source ``"set"``:
         :meth:`reorient_rest_forward` and
         ``harmonize(target_rest_forward=...)`` then turn the rest pose
-        from it, and the clip they return states their target. Assign
-        ``None`` or ``'auto'`` to return to pybvh's reading of the rest
-        pose, as ``world_up = None`` returns to the guess. Setting it, or
-        returning to pybvh's reading, leaves :attr:`world_up` as it was:
-        it states a fact of the rest pose, not of the world. On a body
-        whose joint names pybvh does not recognise, name one pair in
-        :attr:`lr_mapping` instead: the pairs give the rest forward, and
-        :meth:`mirror` and the per-frame facing read them too.
+        from it, and the clip they return states their target; with
+        ``reference=``, ``harmonize`` turns from the reference's
+        statement, since its retarget stage gives each clip the stated
+        axes of ``reference``. Assign ``None`` or ``'auto'`` to return
+        to pybvh's reading of the rest pose, as ``world_up = None``
+        returns to the guess. Setting it, or returning to pybvh's
+        reading, leaves :attr:`world_up` as it was: it states a fact of
+        the rest pose, not of the world. On a body whose joint names
+        pybvh does not recognise, name one pair in :attr:`lr_mapping`
+        instead: the pairs give the rest forward, and :meth:`mirror` and
+        the per-frame facing read them too.
 
         A fact you state is never overruled by one pybvh reads, so where
         pybvh cannot honour the axis you stated, the clip is refused at

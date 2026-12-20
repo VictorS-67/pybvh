@@ -10,7 +10,10 @@ reads rest forward, rest left or the facing raises it. The two conflicts:
    up ``'+z'`` (its head) and rest left ``'-x'`` (its pairs), so it faces
    ``-x × +z = '+y'``; a stated ``'+x'`` differs by axis, ``'-y'`` by sign.
 2. The stated forward lies along a computed rest up. The hand's rest up is
-   ``'+x'``, from its largest spread, and ``'+x'`` or ``'-x'`` is stated.
+   ``'+x'``, from its largest spread, and ``'+x'`` or ``'-x'`` is stated;
+   on ``bvh_test1.bvh``, ``'+z'`` or ``'-z'``, along its head, where the
+   pairs contradict it as well: the rest up is checked first, as stating it
+   is what lets the pairs be read against it.
 """
 
 from __future__ import annotations
@@ -21,7 +24,8 @@ from pathlib import Path
 import pytest
 from default_rest_forward_clips import hand
 
-from pybvh import read_bvh_file
+from pybvh import harmonize, read_bvh_file, transforms
+from pybvh.analysis import facing_frame, root_trajectory
 
 BVH_DIR = Path(__file__).parent.parent / "bvh_data"
 
@@ -47,6 +51,19 @@ CONFLICTS = {
     "pairs, by sign": (lambda: _body("-y"), "'-y'", "'+y'", PAIRS_FIXES),
     "along the computed rest up": (lambda: _hand("+x"), "'+x'", "'+x'", REST_UP_FIXES),
     "along the computed rest down": (lambda: _hand("-x"), "'-x'", "'+x'", REST_UP_FIXES),
+    "along a named rest up": (lambda: _body("+z"), "'+z'", "'+z'", REST_UP_FIXES),
+    "along a named rest down": (lambda: _body("-z"), "'-z'", "'+z'", REST_UP_FIXES),
+}
+# The conflicts on a clip with L/R pairs, which mirror reads before rest
+# left: on the hand, it finds no pair to swap.
+CONFLICTS_WITH_PAIRS = {
+    name: CONFLICTS[name]
+    for name in (
+        "pairs, by axis",
+        "pairs, by sign",
+        "along a named rest up",
+        "along a named rest down",
+    )
 }
 
 
@@ -79,3 +96,150 @@ class TestTheReportRecordsTheConflict:
     @pytest.mark.parametrize("make", NO_CONFLICT.values(), ids=NO_CONFLICT)
     def test_none_without_a_conflict(self, make):
         assert make().orientation_report.rest_frame_conflict is None
+
+
+def _across(clip):
+    """An axis off the clip's rest up, for a turn of its rest forward."""
+    return "+x" if clip.rest_up[1] != "x" else "+z"
+
+
+# Every operation that reads rest forward, rest left or the facing; mirror
+# with its automatic lateral axis reads rest left, in REFUSED_WITH_PAIRS.
+REFUSED = {
+    "rest_forward": lambda b: b.rest_forward,
+    "rest_forward_axis": lambda b: b.rest_forward_axis,
+    "forward_at": lambda b: b.forward_at(0),
+    "left_at": lambda b: b.left_at(0),
+    "facing_frame": lambda b: facing_frame(b),
+    "Bvh.facing_frame": lambda b: b.facing_frame(),
+    "root_trajectory": lambda b: root_trajectory(b),
+    "Bvh.root_trajectory": lambda b: b.root_trajectory(),
+    "reorient_rest_forward": lambda b: transforms.reorient_rest_forward(b, _across(b)),
+    "Bvh.reorient_rest_forward, in place": lambda b: b.reorient_rest_forward(
+        _across(b), inplace=True
+    ),
+    "harmonize(target_rest_forward=)": lambda b: harmonize([b], target_rest_forward=_across(b)),
+}
+REFUSED_WITH_PAIRS = {
+    "mirror": lambda b: transforms.mirror(b),
+    "Bvh.mirror, in place": lambda b: b.mirror(inplace=True),
+}
+
+
+class TestTheOperationsRefuseTheClip:
+    @pytest.mark.parametrize(
+        ("make", "stated", "other", "fixes"), CONFLICTS.values(), ids=CONFLICTS
+    )
+    @pytest.mark.parametrize("call", REFUSED.values(), ids=REFUSED)
+    def test_it_raises_the_conflict(self, call, make, stated, other, fixes):
+        clip = make()
+        with pytest.raises(ValueError, match="you stated") as raised:
+            call(clip)
+        assert str(raised.value) == clip.orientation_report.rest_frame_conflict
+        _check_message(str(raised.value), stated, other, fixes)
+
+    @pytest.mark.parametrize(
+        ("make", "stated", "other", "fixes"),
+        CONFLICTS_WITH_PAIRS.values(),
+        ids=CONFLICTS_WITH_PAIRS,
+    )
+    @pytest.mark.parametrize("call", REFUSED_WITH_PAIRS.values(), ids=REFUSED_WITH_PAIRS)
+    def test_mirror_raises_the_conflict(self, call, make, stated, other, fixes):
+        clip = make()
+        with pytest.raises(ValueError, match="you stated") as raised:
+            call(clip)
+        _check_message(str(raised.value), stated, other, fixes)
+
+
+# What reads rest up alone, the world, or the report, and mirror along an
+# axis the caller gives, which reads no rest left.
+NOT_REFUSED = {
+    "orientation_report": lambda b: b.orientation_report,
+    "rest_up": lambda b: b.rest_up,
+    "rest_up_axis": lambda b: b.rest_up_axis,
+    "world_up": lambda b: b.world_up,
+    "world_up_axis": lambda b: b.world_up_axis,
+    "has_lr_geometry": lambda b: b.has_lr_geometry,
+}
+NOT_REFUSED_WITH_PAIRS = {
+    "mirror(lateral='x')": lambda b: transforms.mirror(b, lateral="x"),
+    "Bvh.mirror(lateral='+y'), in place": lambda b: b.mirror(lateral="+y", inplace=True),
+}
+
+
+class TestWhatIsNotRefused:
+    @pytest.mark.parametrize("make", [entry[0] for entry in CONFLICTS.values()], ids=CONFLICTS)
+    @pytest.mark.parametrize("call", NOT_REFUSED.values(), ids=NOT_REFUSED)
+    def test_it_answers(self, call, make):
+        call(make())
+
+    @pytest.mark.parametrize(
+        "make", [entry[0] for entry in CONFLICTS_WITH_PAIRS.values()], ids=CONFLICTS_WITH_PAIRS
+    )
+    @pytest.mark.parametrize("call", NOT_REFUSED_WITH_PAIRS.values(), ids=NOT_REFUSED_WITH_PAIRS)
+    def test_mirror_along_a_given_axis_answers(self, call, make):
+        call(make())
+
+    @pytest.mark.parametrize("make", [entry[0] for entry in CONFLICTS.values()], ids=CONFLICTS)
+    def test_rest_up_is_pybvh_s_reading(self, make):
+        # The head of bvh_test1 gives +z, the hand's largest spread +x.
+        clip = make()
+        expected = "+x" if clip.orientation_report.rest_up_source == "largest_spread" else "+z"
+        assert clip.rest_up == expected
+
+
+class TestAStatedForwardThatAgrees:
+    """A stated rest forward the pairs agree with costs nothing: bvh_test1
+    faces +y, measured, and +y is stated."""
+
+    @pytest.mark.parametrize("call", REFUSED.values(), ids=REFUSED)
+    def test_nothing_raises(self, call):
+        call(_body("+y"))
+
+    @pytest.mark.parametrize("call", REFUSED_WITH_PAIRS.values(), ids=REFUSED_WITH_PAIRS)
+    def test_mirror_answers(self, call):
+        call(_body("+y"))
+
+
+class TestTheSettersStayOrderFree:
+    """Assigning rest forward along the computed rest up is accepted; the
+    clip is refused until rest up is stated as well."""
+
+    def test_stating_rest_up_next_resolves_the_conflict(self):
+        clip = hand()
+        clip.rest_forward = "+x"
+        with pytest.raises(ValueError, match="`bvh.rest_up = ...`"):
+            clip.forward_at(0)
+        clip.rest_up = "+z"
+        assert clip.orientation_report.rest_frame_conflict is None
+        assert clip.rest_forward == "+x"
+        turned = clip.reorient_rest_forward("-y")
+        assert (turned.rest_up, turned.rest_forward) == ("+z", "-y")
+
+    def test_rest_up_first_raises_nothing(self):
+        clip = hand()
+        clip.rest_up = "+z"
+        clip.rest_forward = "+x"
+        assert clip.orientation_report.rest_frame_conflict is None
+        assert clip.rest_forward == "+x"
+
+
+# Every clip of the repo's corpus with a body, nothing stated.
+CORPUS = sorted(BVH_DIR.glob("*.bvh")) + sorted(
+    path for path in (BVH_DIR / "synthetic").glob("*.bvh") if "two_figures" not in path.name
+)
+
+
+class TestNothingStated:
+    """With nothing stated, no clip conflicts, and has_lr_geometry, now
+    rest_left is not None, says what it said before #237: that rest forward
+    is measured."""
+
+    @pytest.mark.parametrize("path", CORPUS, ids=[path.name for path in CORPUS])
+    def test_as_before(self, path):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            clip = read_bvh_file(path)
+        report = clip.orientation_report
+        assert report.rest_frame_conflict is None
+        assert clip.has_lr_geometry == (report.rest_forward_source == "lr_geometry")

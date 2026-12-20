@@ -2139,6 +2139,11 @@ class Bvh:
         (:attr:`root_pos`, :attr:`joint_angles`, ``bvh[i] = other``),
         which guesses world up again.
 
+        Reading it never raises, on a clip with no body or on a stated
+        :attr:`rest_forward` that pybvh cannot honour: there
+        ``rest_frame_conflict`` holds the error that the operations
+        reading rest forward, rest left or the facing raise.
+
         Examples
         --------
         >>> bvh = Bvh.from_file('bvh_data/bvh_test1.bvh')
@@ -2495,6 +2500,28 @@ class Bvh:
         :attr:`lr_mapping` instead: the pairs give the rest forward, and
         :meth:`mirror` and the per-frame facing read them too.
 
+        A fact you state is never overruled by one pybvh reads, so where
+        pybvh cannot honour the axis you stated, the clip is refused at
+        use, as a clip with no body is. That happens in two cases. First,
+        the L/R pairs give a rest left, and ``rest left × rest up`` differs
+        from your axis, by axis or sign: :meth:`mirror` reflects across
+        the plane of the pairs, so neither can win; correct
+        :attr:`lr_mapping`, or assign ``None``. Second, your axis lies
+        along the rest up pybvh read: state :attr:`rest_up` as well.
+        :attr:`orientation_report` records the conflict, in
+        ``rest_frame_conflict``, and does not raise. Every operation that
+        reads rest forward, rest left or the facing raises it, naming both
+        axes and the fixes: this property, :attr:`rest_forward_axis`,
+        :meth:`forward_at`, :meth:`left_at`, :meth:`facing_frame`,
+        :meth:`root_trajectory`, :meth:`mirror` with its automatic lateral
+        axis, :meth:`reorient_rest_forward`, and
+        ``harmonize(target_rest_forward=...)``. :attr:`rest_up`,
+        :attr:`world_up`, :attr:`has_lr_geometry` and ``mirror(lateral=...)``
+        answer as on any clip. The assignment itself never checks against
+        pybvh's reading, so the two setters stay order-free: stating rest
+        forward along the computed rest up and then rest up is accepted,
+        and only a use in between raises.
+
         A stated rest forward is one of your settings, as a set
         :attr:`world_up` is (ADR 0003). The BVH format has no field for
         it, so writing a file loses it: state it again after reading the
@@ -2513,6 +2540,10 @@ class Bvh:
             (``'+x'``, ``'-x'``, ``'+y'``, ``'-y'``, ``'+z'``, ``'-z'``),
             ``None`` or ``'auto'``; or if it lies along a stated
             :attr:`rest_up`, either sign.
+        ValueError
+            On read, if the clip has no body (see :attr:`body_anchor`), or
+            if pybvh cannot honour the axis you stated (above), with
+            ``orientation_report.rest_frame_conflict`` as the message.
 
         Examples
         --------
@@ -2524,7 +2555,7 @@ class Bvh:
         >>> bvh.orientation_report.rest_forward_source
         'default'
         """
-        report = self._body_orientation()
+        report = self._forward_orientation()
         assert report.rest_forward is not None  # a clip with a body has one
         if report.rest_forward_source == "default":
             _warn_rest_forward_defaulted(report.rest_forward, report.rest_up)
@@ -2568,8 +2599,11 @@ class Bvh:
         left of the clip's own mapping. Rest up is read with the same
         pairs, as it would be with *mapping* set: on a rig without a
         named up joint it comes from them, and from the body anchor those
-        pairs meet at.
+        pairs meet at. Refuses a clip whose stated rest forward its own
+        pairs contradict, as :meth:`_forward_orientation` does, whatever
+        *mapping* is.
         """
+        self._forward_orientation()
         skeleton = self._rest_skeleton()._replace(
             lr_pairs=self._lr_node_pairs_of(mapping).joint_pair_array
         )
@@ -2952,7 +2986,7 @@ class Bvh:
         heading stage is skipped. Returns ``(forward, left, up, valid)``.
         """
         world_up = self.world_up
-        report = self._body_orientation()
+        report = self._forward_orientation()
         lr_pairs = self._facing_lr_pairs()
         anchor_rotmats = rest_forward = None
         if frames is not None and report.rest_forward_source != "default":
@@ -3029,6 +3063,22 @@ class Bvh:
         """
         self._body_anchor_index()
         return self.orientation_report
+
+    def _forward_orientation(self) -> OrientationReport:
+        """:attr:`orientation_report`, for a reader of rest forward, rest
+        left or the facing.
+
+        Raises as :meth:`_body_orientation` does, then, on a rest forward
+        the user stated and pybvh cannot honour, ``ValueError`` with the
+        report's ``rest_frame_conflict``: a fact the user set is never
+        overruled by one pybvh reads (ADR 0013), so no reader of the
+        rest frame gets an answer. The readers of rest up alone, and the
+        report, do not raise for it.
+        """
+        report = self._body_orientation()
+        if report.rest_frame_conflict is not None:
+            raise ValueError(report.rest_frame_conflict)
+        return report
 
     def _body_anchor_positions(self) -> npt.NDArray[np.float64]:
         """The body anchor's world position per frame, shape ``(F, 3)``, read-only.

@@ -5152,11 +5152,13 @@ class TestExtractJointsStress:
         walk = read_bvh_file(Path(__file__).parent.parent / "bvh_data" / "cmu_12_01_walk.bvh")
         joints = [node for node in walk.nodes if not node.is_end_site()]
         result = walk.extract_joints(joints)
-        assert any(np.signbit(node.offset).any() for node in walk.nodes)
+        assert any(((node.offset == 0) & np.signbit(node.offset)).any() for node in walk.nodes)
         for source_row, result_row in zip(
             walk.to_node_table(), result.to_node_table(), strict=True
         ):
-            assert result_row["name"] == source_row["name"]
+            assert {k: v for k, v in result_row.items() if k != "offset"} == {
+                k: v for k, v in source_row.items() if k != "offset"
+            }
             np.testing.assert_array_equal(result_row["offset"], source_row["offset"])
             np.testing.assert_array_equal(
                 np.signbit(result_row["offset"]),

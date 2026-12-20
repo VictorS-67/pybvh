@@ -4823,7 +4823,7 @@ class Bvh:
         new_nodes = nodes_from_table(rows)
 
         # Selecting the kept columns makes a new array.
-        new_bvh = self._derive_clip(
+        return self._derive_clip_of_kept_joints(
             {
                 "root_pos": self._root_pos.copy(),
                 "joint_angles": motion["joint_angles"][:, kept_old_j_indices, :],
@@ -4831,27 +4831,43 @@ class Bvh:
                 if new_translations
                 else np.empty((self.frame_count, 0, 3)),
             },
-            nodes=new_nodes,
+            new_nodes,
+            {position[key]: row for key, row in row_of.items()},
         )
-        # A user-set L/R mapping keeps the pairs whose joints are both kept;
-        # with none left, the pairs are detected from the kept names, as
-        # they are when the user set none. The mapping goes by name, so a
-        # name is kept when one of its joints is.
+
+    def _derive_clip_of_kept_joints(
+        self,
+        motion: Mapping[str, npt.NDArray[np.float64]],
+        nodes: list[BvhNode],
+        new_position: Mapping[int, int],
+    ) -> Bvh:
+        """Build a clip on *nodes*, a skeleton that keeps some of this
+        clip's joints, and carry this clip's settings onto it.
+
+        Built by :meth:`_derive_clip`, which takes *motion* as it does.
+        *new_position* maps the node index of each kept joint to its node
+        index in *nodes*. A user-set L/R mapping keeps the pairs whose
+        two joints are kept; with none left, the pairs are detected from
+        the kept names, as they are when the user set none. A set body
+        anchor stays when its joint is kept, at the joint's new node
+        index; otherwise the result uses the rule.
+        """
+        derived = self._derive_clip(motion, nodes=nodes)
         user_mapping = self._lr_mapping_setting
         if isinstance(user_mapping, dict):
-            kept_names = {node.name for node in self.nodes if id(node) in kept}
+            # The mapping goes by name, so a name is kept when one of its
+            # joints is.
+            kept_names = {self.nodes[i].name for i in new_position}
             kept_pairs = {
                 left: right
                 for left, right in user_mapping.items()
                 if left in kept_names and right in kept_names
             }
-            new_bvh._set_lr_mapping_setting(kept_pairs or "names")
-        # A set body anchor stays when its joint is kept, at the joint's
-        # row of the new table, which is its position in the new nodes.
+            derived._set_lr_mapping_setting(kept_pairs or "names")
         anchor = self._body_anchor_setting
-        if anchor is not None and id(self.nodes[anchor]) in row_of:
-            new_bvh._set_body_anchor_setting(row_of[id(self.nodes[anchor])])
-        return new_bvh
+        if anchor is not None and anchor in new_position:
+            derived._set_body_anchor_setting(new_position[anchor])
+        return derived
 
     def _find_end_site_offset(self, node: BvhNode) -> npt.NDArray[np.float64]:
         """Find accumulated offset to the nearest end-site descendant."""

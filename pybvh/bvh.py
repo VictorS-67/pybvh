@@ -5969,12 +5969,7 @@ class Bvh:
         Raises
         ------
         ValueError
-            As :func:`pybvh.transforms.reorient_rest_forward` raises it;
-            among its causes, :attr:`rest_forward` is the default
-            (``orientation_report.rest_forward_source`` is ``"default"``),
-            whatever ``new_forward`` is: the body holds no L/R pair, which
-            one pair named in :attr:`lr_mapping` fixes, or its pairs give
-            no rest left, as their spread lies along :attr:`rest_up`.
+            As :func:`pybvh.transforms.reorient_rest_forward` raises it.
         """
         from . import transforms
 

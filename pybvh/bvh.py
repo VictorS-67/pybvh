@@ -2599,9 +2599,9 @@ class Bvh:
         left of the clip's own mapping. Rest up is read with the same
         pairs, as it would be with *mapping* set: on a rig without a
         named up joint it comes from them, and from the body anchor those
-        pairs meet at. Refuses a clip whose stated rest forward its own
-        pairs contradict, as :meth:`_forward_orientation` does, whatever
-        *mapping* is.
+        pairs meet at. Refuses a clip whose stated rest forward pybvh
+        cannot honour, as :meth:`_forward_orientation` does, whatever
+        *mapping* is: the conflict is read with the clip's own pairs.
         """
         self._forward_orientation()
         skeleton = self._rest_skeleton()._replace(
@@ -3076,9 +3076,9 @@ class Bvh:
         Raises as :meth:`_body_orientation` does, then, on a rest forward
         the user stated and pybvh cannot honour, ``ValueError`` with the
         report's ``rest_frame_conflict``: a fact the user set is never
-        overruled by one pybvh reads (ADR 0013), so no reader of the
-        rest frame gets an answer. The readers of rest up alone, and the
-        report, do not raise for it.
+        overruled by one pybvh reads (ADR 0013), so no reader of rest
+        forward, rest left or the facing gets an answer. The readers of
+        rest up alone, and the report, do not raise for it.
         """
         report = self._body_orientation()
         if report.rest_frame_conflict is not None:

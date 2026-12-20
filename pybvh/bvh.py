@@ -4403,15 +4403,15 @@ class Bvh:
         :meth:`_in_euler_order` with the joints that declare rotation
         channels.
         """
-        target = self._edit_target(inplace)
         # The new skeleton is built, and the order checked, before any
-        # angle is converted.
-        table = nodes_to_table(target.nodes)
+        # angle is converted, and before the edit target is taken.
+        table = nodes_to_table(self.nodes)
         joint_rows = [row for row in table if "rot_channels" in row]
         old_orders = [row["rot_channels"] for row in joint_rows]
         for j_idx in joint_indices:
             joint_rows[j_idx]["rot_channels"] = new_order
         new_nodes = nodes_from_table(table)
+        target = self._edit_target(inplace)
 
         # The array the clip holds (the public view is read-only), or on a
         # clip without motion one with no frame to convert.

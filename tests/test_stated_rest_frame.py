@@ -958,6 +958,10 @@ REFUSED_IN_PLACE = {
         lambda c: transforms.rotate_vertical(c, 1.0, world_up="up", inplace=True),
         "Axis must be one of",
     ),
+    "change_euler_order": (
+        lambda c: c.change_euler_order("QQQ", inplace=True),
+        "the channels should be",
+    ),
 }
 
 

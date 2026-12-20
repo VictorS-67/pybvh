@@ -2057,7 +2057,7 @@ class Bvh:
     def rest_forward_axis(self) -> Axis:
         """:attr:`rest_forward` parsed into numeric form — ``Axis(index, sign, vector)``.
 
-        Never ``None``: :attr:`rest_forward` always resolves, because it falls back to an arbitrary-but-stable axis perpendicular to :attr:`rest_up` when the skeleton carries no usable L/R geometry. That fallback is indistinguishable here from a measured result; :attr:`orientation_report` (``rest_forward_source``) and :attr:`has_lr_geometry` tell them apart.
+        Never ``None``: :attr:`rest_forward` always resolves, because it falls back to an arbitrary-but-stable axis perpendicular to :attr:`rest_up` when the skeleton carries no usable L/R geometry. That fallback is indistinguishable here from a measured result; ``orientation_report.rest_forward_source == "default"`` tells them apart.
 
         See Also
         --------
@@ -2495,8 +2495,8 @@ class Bvh:
 
         Without usable L/R geometry (no pairs, or pairs that lie along
         rest up) it is a house default for rest up, arbitrary but
-        stable, and reading it warns; :attr:`orientation_report`
-        (``rest_forward_source``) and :attr:`has_lr_geometry` tell the
+        stable, and reading it warns;
+        ``orientation_report.rest_forward_source == "default"`` tells the
         two apart. :meth:`reorient_rest_forward` refuses to turn a
         default.
 
@@ -2772,14 +2772,13 @@ class Bvh:
         Like :attr:`rest_forward`, it reads the rest pose alone, never
         :attr:`world_up`.
 
-        This is the check :attr:`rest_forward` (and so
-        :attr:`rest_forward_axis`) cannot express in its own return
-        value: with no usable L/R geometry it returns an
-        arbitrary-but-stable axis chosen from :attr:`rest_up` alone,
-        which is indistinguishable from a measured result. When it
-        matters whether a facing was derived from the data — comparing
-        a skeleton against a dataset convention, say, where a fallback
-        would "match" every time — check this first.
+        When it matters whether :attr:`rest_forward` is a default, an
+        arbitrary-but-stable axis chosen from :attr:`rest_up` alone that
+        its return value cannot tell from a measured one — comparing a skeleton against a dataset convention, say, where a
+        fallback would "match" every time — check
+        ``orientation_report.rest_forward_source == "default"`` first, not
+        this: a rest forward you state on a skeleton with no pairs is not
+        a default, and this is ``False`` there.
 
         Assigning :attr:`lr_mapping` explicitly is what fixes a ``False``
         on a skeleton whose joints simply are not named recognizably.
@@ -2794,7 +2793,7 @@ class Bvh:
         --------
         >>> bvh = Bvh.from_file('bvh_data/bvh_test1.bvh')
         >>> dataset_convention = '+y'  # the rest facing the dataset assumes
-        >>> if bvh.has_lr_geometry:
+        >>> if bvh.orientation_report.rest_forward_source != "default":
         ...     assert bvh.rest_forward == dataset_convention
         ... else:
         ...     ...  # facing is a default, not a measurement

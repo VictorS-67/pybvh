@@ -340,7 +340,7 @@ bvh.rest_forward                    # '+z' — the direction the rest pose faces
 
 - **Rest left** averages the left-minus-right rest positions of the L/R pairs. Then it removes the `rest_up` component, of a stated `rest_up` too. It snaps what remains to an axis. `mirror` reflects along it. It is in the report only. It cannot be stated.
 
-- **`rest_forward`** is rest left × rest up. Without usable L/R geometry (no pairs, or pairs that lie along rest up), it is the house default for rest up (`'+y'` gives `'+z'`, `'+z'` gives `'+x'`, `'+x'` gives `'+y'`). Then reading it warns. `has_lr_geometry` is `False`, and `rest_forward_source` is `"default"`. A `rest_forward` you state replaces both, with the source `"set"`.
+- **`rest_forward`** is rest left × rest up. Without usable L/R geometry (no pairs, or pairs that lie along rest up), it is the house default for rest up (`'+y'` gives `'+z'`, `'+z'` gives `'+x'`, `'+x'` gives `'+y'`). Then reading it warns. `has_lr_geometry` is `False`, and `rest_forward_source` is `"default"`. A `rest_forward` you state replaces the default, with the source `"set"`, and `has_lr_geometry` stays `False`: to tell a default, read `rest_forward_source`.
 
 On a clean BVH file, `rest_up == world_up` and `rest_forward` matches `forward_at(0)` when the body anchor's world rotation at frame 0 is identity. When they disagree:
 

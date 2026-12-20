@@ -420,6 +420,16 @@ def _validated_lr_mapping(mapping: dict[str, str], joint_names: Sequence[str]) -
     return canonical
 
 
+def _mapped_axis(axis_map: npt.NDArray[np.float64], axis: str) -> str:
+    """The signed axis string *axis* mapped by *axis_map*, an axis-aligned
+    orthogonal map (a rotation or a reflection) that an edit applies to the
+    scene or to the offsets: how a clip carries an axis through an edit
+    (:meth:`Bvh._carry_world_up`)."""
+    carried = _get_main_direction(axis_map @ _axis_to_vector(axis))
+    assert carried is not None  # an orthogonal map keeps a unit vector unit
+    return carried
+
+
 def _build_rest_pose(bvh: Bvh) -> npt.NDArray[np.float64]:
     """FK of ``bvh``'s skeleton with every angle zero, the root at the origin
     and each translating joint at its offset, the rest pose (ADR 0010).
@@ -1704,18 +1714,13 @@ class Bvh:
         its new frames.
         """
 
-        def mapped(axis: str) -> str:
-            carried = _get_main_direction(scene_map @ _axis_to_vector(axis))
-            assert carried is not None  # an orthogonal map keeps a unit vector unit
-            return carried
-
         derived = self._derived
         for name in ("inferred_world_up", "inherited_world_up", "world_up_guess_announced"):
             guess = getattr(derived, name)
             if guess is not None:
-                setattr(derived, name, guess._replace(axis=mapped(guess.axis)))
+                setattr(derived, name, guess._replace(axis=_mapped_axis(scene_map, guess.axis)))
         if self._world_up_override is not None:
-            self._world_up_override = mapped(self._world_up_override)
+            self._world_up_override = _mapped_axis(scene_map, self._world_up_override)
         # The mapped axis is the world up every value measured along it
         # now reads, as a new override is.
         derived.world_up_changed()

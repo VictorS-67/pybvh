@@ -1563,11 +1563,14 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
         (``orientation_report.rest_forward_source`` is ``"default"``),
         whatever ``new_forward`` is, even the default axis itself: a turn
         from it would depend on which axis the house picked. The error
-        names its cause: the body holds no L/R pair (none found,
-        ``lr_mapping`` is ``None``, or its pairs lie outside the body),
-        which one pair named in ``lr_mapping`` fixes; or the pairs of the
-        body give no rest left once the part of their spread along
-        ``rest_up`` is removed (it lies along ``rest_up``, or cancels).
+        names its cause and its way out. Either the body holds no L/R
+        pair (none found, ``lr_mapping`` is ``None``, or its pairs lie
+        outside the body): name one pair in ``lr_mapping``; a skeleton
+        with no left and right joints cannot be turned yet (#237). Or the
+        pairs of the body give no rest left once the part of their spread
+        along ``rest_up`` is removed (it lies along ``rest_up``, or
+        cancels): check ``rest_up`` (``reorient_rest_up`` turns it), or
+        name other pairs.
         This refusal comes after the errors above, and the clip is left
         unchanged.
     """

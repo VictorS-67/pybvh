@@ -44,7 +44,7 @@ from pybvh.tools import get_main_direction
 from pybvh.transforms import reorient_rest_forward, reorient_rest_up, reorient_world_up
 
 sys.path.insert(0, str(Path(__file__).parent))  # for synthetic_bvh
-from default_rest_forward_clips import NO_PAIR_CLIPS
+from default_rest_forward_clips import NO_PAIR_CLIPS, PAIR_ALONG_REST_UP_CLIPS
 from synthetic_bvh import (
     make_bare_substring_lr_bvh,
     make_dot_lr_bvh,
@@ -6180,6 +6180,9 @@ class TestHarmonizeRefusesADefaultRestForward:
     """The rest-forward stage raises as reorient_rest_forward raises on a
     clip whose rest forward is the default (#234)."""
 
+    @pytest.mark.parametrize(
+        "with_reference", [False, True], ids=["no reference", "the clip as reference"]
+    )
     @pytest.mark.parametrize("on_incompatible", ["drop", "raise"])
     @pytest.mark.parametrize("target", ["default", "other"])
     @pytest.mark.parametrize(
@@ -6187,18 +6190,39 @@ class TestHarmonizeRefusesADefaultRestForward:
         NO_PAIR_CLIPS.values(),
         ids=NO_PAIR_CLIPS,
     )
-    def test_a_default_rest_forward_raises(self, make, default, other, target, on_incompatible):
+    def test_a_default_rest_forward_raises(
+        self, make, default, other, target, on_incompatible, with_reference
+    ):
         from pybvh.batch import harmonize
 
         clip = make()
+        # A reference of the clip's own topology keeps it, so it reaches the
+        # stage: a dropped clip would raise nothing, and warn.
         with warnings.catch_warnings():
             warnings.simplefilter("error")
             with pytest.raises(ValueError, match="finds none"):
                 harmonize(
                     [clip],
+                    reference=clip if with_reference else None,
                     target_rest_forward=default if target == "default" else other,
                     on_incompatible=on_incompatible,
                 )
+
+    @pytest.mark.parametrize("target", ["default", "other"])
+    @pytest.mark.parametrize(
+        ("make", "default", "other"),
+        PAIR_ALONG_REST_UP_CLIPS.values(),
+        ids=PAIR_ALONG_REST_UP_CLIPS,
+    )
+    def test_a_pair_along_rest_up_raises_its_own_cause(self, make, default, other, target):
+        from pybvh.batch import harmonize
+
+        clip = make()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(ValueError, match="along rest up '\\+y' is removed") as raised:
+                harmonize([clip], target_rest_forward=default if target == "default" else other)
+        assert "finds none" not in str(raised.value)
 
     @pytest.mark.parametrize(
         ("make", "default", "other"),
@@ -6228,12 +6252,16 @@ class TestHarmonizeRefusesADefaultRestForward:
         # bvh_test1.bvh faces +y about rest up +z, read from its L/R geometry.
         assert bvh_example.orientation_report.rest_forward_source == "lr_geometry"
         assert (bvh_example.rest_up, bvh_example.rest_forward) == ("+z", "+y")
+        source = bvh_example.copy()
         once, first = harmonize([bvh_example], target_rest_forward="-x", return_report=True)
+        assert bvh_example == source
         assert first.applied_stages == [{"rest_forward": "+y→-x"}]
         assert once[0].rest_forward == "-x"
+        turned = once[0].copy()
         twice, second = harmonize(once, target_rest_forward="-x", return_report=True)
         assert second.applied_stages == [{}]
-        assert twice[0] == once[0]
+        assert once[0] == turned
+        assert twice[0] == turned
 
 
 class TestHarmonizeSummaryFormat:

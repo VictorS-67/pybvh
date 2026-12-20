@@ -186,6 +186,28 @@ class TestTurnFromAStatedRestForward:
         np.testing.assert_allclose(turned.nodes[1].offset, TURNED_INDEX1_OFFSET, atol=1e-12)
         np.testing.assert_allclose(turned.node_positions(), positions, atol=1e-9)
 
+    # The guide's hand, both axes stated (up +z, forward +x), turned to -x:
+    # the half turn about +z sends Index1's offset (4, 0, 1.5) to
+    # (-4, 0, 1.5), and its stated rest up stays.
+    @pytest.mark.parametrize("call", REST_FORWARD_CALLS.values(), ids=REST_FORWARD_CALLS)
+    def test_a_stated_rest_up_stays_stated(self, call):
+        clip = _stated_hand()
+        positions = clip.node_positions()
+        turned = _turned(call, clip, "-x")
+        report = turned.orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+z", "set")
+        assert (report.rest_forward, report.rest_forward_source) == ("-x", "set")
+        np.testing.assert_allclose(turned.nodes[1].offset, [-4, 0, 1.5], atol=1e-12)
+        np.testing.assert_allclose(turned.node_positions(), positions, atol=1e-9)
+
+    def test_harmonize_keeps_a_stated_rest_up(self):
+        out, report = harmonize([_stated_hand()], target_rest_forward="-x", return_report=True)
+        assert report.applied_stages == [{"rest_forward": "+x→-x"}]
+        turned = out[0].orientation_report
+        assert (turned.rest_up, turned.rest_up_source) == ("+z", "set")
+        assert (turned.rest_forward, turned.rest_forward_source) == ("-x", "set")
+        np.testing.assert_allclose(out[0].nodes[1].offset, [-4, 0, 1.5], atol=1e-12)
+
     def test_the_source_keeps_its_stated_rest_forward(self):
         clip = hand()
         clip.rest_forward = "-y"

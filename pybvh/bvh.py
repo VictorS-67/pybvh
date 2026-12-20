@@ -5964,7 +5964,18 @@ class Bvh:
     @overload
     def reorient_rest_forward(self, new_forward: str, inplace: Literal[False] = ...) -> Bvh: ...
     def reorient_rest_forward(self, new_forward: str, inplace: bool = False) -> Bvh | None:
-        """Reorient rest-pose forward direction without changing FK positions.  See :func:`pybvh.transforms.reorient_rest_forward`."""
+        """Reorient rest-pose forward direction without changing FK positions.  See :func:`pybvh.transforms.reorient_rest_forward`.
+
+        Raises
+        ------
+        ValueError
+            As :func:`pybvh.transforms.reorient_rest_forward` raises it;
+            among its causes, :attr:`rest_forward` is the default
+            (``orientation_report.rest_forward_source`` is ``"default"``),
+            whatever ``new_forward`` is: the body holds no L/R pair, which
+            one pair named in :attr:`lr_mapping` fixes, or its pairs give
+            no rest left, as their spread lies along :attr:`rest_up`.
+        """
         from . import transforms
 
         return transforms.reorient_rest_forward(self, new_forward, inplace=inplace)  # type: ignore[call-overload,return-value]

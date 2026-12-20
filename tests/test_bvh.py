@@ -9088,17 +9088,10 @@ class TestReorientRestForwardSemanticDelta:
         """But a skeleton with NO L/R info and no explicit mapping still
         can't derive forward — confirm the failure is intentional."""
         bvh = make_nameless_lr_bvh()
-        # Whatever happens, it should not silently produce wrong data —
-        # either it raises, or it turns from the house default that
-        # rest_forward falls back to, with a warning. The behavior here
-        # is: succeed from that default, which is a valid axis when the
-        # rest pose has no rest left. This is the documented behavior,
-        # not a bug.
-        try:
-            result = bvh.reorient_rest_forward("+z")
-            assert result.frame_count == bvh.frame_count
-        except ValueError:
-            pass  # also acceptable
+        # Its rest forward is only the house default, so a turn from it
+        # would depend on the house's choice: it refuses (#234).
+        with pytest.raises(ValueError, match="finds none"):
+            bvh.reorient_rest_forward("+z")
 
 
 # =============================================================================

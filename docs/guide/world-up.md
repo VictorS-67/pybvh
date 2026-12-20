@@ -392,7 +392,7 @@ bvh_fixed = bvh.reorient_rest_up('+y')  # FK positions unchanged, rest pose rota
 bvh_fwd = bvh.reorient_rest_forward('+z')  # FK positions unchanged
 ```
 
-`reorient_rest_forward` turns the rest pose about `rest_up`, in the skeleton's own frame. Afterwards, `rest_up` is the same. `rest_forward` is the target. The target is named in the rest pose's frame, and it must not be parallel to `rest_up`. All three are restricted to axis-aligned rotations (multiples of 90 degrees), for lossless transformation.
+`reorient_rest_forward` turns the rest pose about `rest_up`, in the skeleton's own frame. Afterwards, `rest_up` is the same. `rest_forward` is the target. The target is named in the rest pose's frame, and it must not be parallel to `rest_up`. When `rest_forward` is the house default (`rest_forward_source` is `"default"`), `reorient_rest_forward` raises a `ValueError` for every target, since a turn from the default would depend on the house's choice. Name one L/R pair with `bvh.lr_mapping` to turn such a clip. All three are restricted to axis-aligned rotations (multiples of 90 degrees), for lossless transformation.
 
 ## Quick reference
 

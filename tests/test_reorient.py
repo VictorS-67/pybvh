@@ -958,6 +958,28 @@ class TestReorientRestForwardRefusesADefault:
             clip.reorient_rest_forward(clip.rest_up)
         assert "finds none" not in str(raised.value)
 
+    @pytest.mark.parametrize(
+        ("make", "default", "other"), NO_PAIR_CLIPS.values(), ids=NO_PAIR_CLIPS
+    )
+    def test_an_invalid_axis_gets_the_older_error_first(self, make, default, other):
+        with pytest.raises(ValueError, match="Axis must be one of") as raised:
+            make().reorient_rest_forward("+w")
+        assert "finds none" not in str(raised.value)
+
+    def test_a_degenerate_rest_pose_gets_the_older_error_first(self):
+        # All offsets zero: no rest up, so the rest forward is the default,
+        # and the hips are still the body.
+        clip = make_pos_y_up_bvh()
+        table = clip.to_node_table()
+        for row in table:
+            row["offset"] = [0, 0, 0]
+        clip = clip.copy(nodes=nodes_from_table(table))
+        assert clip.rest_up is None
+        assert clip.body_anchor is not None
+        assert clip.orientation_report.rest_forward_source == "default"
+        with pytest.raises(ValueError, match="the rest pose is degenerate"):
+            clip.reorient_rest_forward("+x")
+
     @pytest.mark.parametrize(("make", "other", "cause"), REFUSED_CLIPS.values(), ids=REFUSED_CLIPS)
     def test_a_refused_clip_is_left_as_it_was(self, make, other, cause):
         clip = make()

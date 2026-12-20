@@ -6252,12 +6252,16 @@ class TestHarmonizeRefusesADefaultRestForward:
         # bvh_test1.bvh faces +y about rest up +z, read from its L/R geometry.
         assert bvh_example.orientation_report.rest_forward_source == "lr_geometry"
         assert (bvh_example.rest_up, bvh_example.rest_forward) == ("+z", "+y")
+        source = bvh_example.copy()
         once, first = harmonize([bvh_example], target_rest_forward="-x", return_report=True)
+        assert bvh_example == source
         assert first.applied_stages == [{"rest_forward": "+y→-x"}]
         assert once[0].rest_forward == "-x"
+        turned = once[0].copy()
         twice, second = harmonize(once, target_rest_forward="-x", return_report=True)
         assert second.applied_stages == [{}]
-        assert twice[0] == once[0]
+        assert once[0] == turned
+        assert twice[0] == turned
 
 
 class TestHarmonizeSummaryFormat:

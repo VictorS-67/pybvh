@@ -67,13 +67,13 @@ bvh_random = transforms.random_rotate_vertical(bvh, rng=np.random.default_rng(42
 By default, the rotation turns about the **world origin**. So a character captured away from the origin sweeps along an arc, and it does not turn where it stands. To choose another point, use `pivot=`:
 
 ```python
-bvh_turned = transforms.rotate_vertical(bvh, np.pi / 2, pivot="root")        # turn in place
+bvh_turned = transforms.rotate_vertical(bvh, np.pi / 2, pivot="anchor")      # turn in place
 bvh_turned = transforms.rotate_vertical(bvh, np.pi / 2, pivot=[100, 0, -50])  # about a fixed landmark
 ```
 
-`pivot="root"` is the first frame's root position, projected to the ground plane. pybvh reads only the two horizontal components of an explicit point, because every point on a vertical line spans the same rotation axis. So the choice never alters heights. It never alters joint angles either: the pivot moves the root trajectory and nothing else.
+`pivot="anchor"` is the position of the body anchor (`bvh.body_anchor`) at the first frame, projected to the plane perpendicular to the up axis of the turn: under the clip's own world up, the point that `node_positions(centered="first_ground")` subtracts; with another `world_up=`, the projection along that axis. On a clip whose body anchor is its root, it is the first frame's root position. On a clip with no body, `pivot="anchor"` raises a `ValueError` that names the candidates for the body anchor. pybvh reads only the two horizontal components of an explicit point, because every point on a vertical line spans the same rotation axis. So the choice never alters heights. It never alters joint angles either: the pivot moves the root trajectory and nothing else. On a static root, the root's children turn in its place, and the pivot moves their translations (see "Under a static root" below).
 
-Equivalently, `pivot="root"` is *center on the first-frame root → rotate about the origin → un-center*. So a pipeline that already centers its clips gets turn-in-place from the default, and it needs no `pivot=`.
+Equivalently, `pivot="anchor"` is *center on the first-frame body anchor in the plane perpendicular to the up axis of the turn → rotate about the origin → un-center*. So a pipeline that already centers its clips gets turn-in-place from the default, and it needs no `pivot=`.
 
 ### Speed perturbation
 
@@ -107,6 +107,10 @@ Dropped frames are re-synthesized by SLERP between the nearest kept neighbours. 
 bvh_dropped = transforms.drop_frames(bvh, drop_rate=0.1, rng=rng)
 ```
 
+### Under a static root
+
+A static root (`CHANNELS 0`, as Blender's exporter writes above several parentless bones) stays at its offset with no rotation. It acts as a root that does not move: `translate_root`, `add_position_noise`, `rotate_vertical` and their random forms give each child of the static root what they give a root that moves. So every tree below the static root moves and turns with the others, and keeps its place relative to them. `add_position_noise` draws one noise vector per frame, the same for every child. The static root stays as it is, and the file written holds it as `CHANNELS 0` at its offset. A child of the static root that declares no position channels cannot move with the others: each of these operations raises a `ValueError` that names it.
+
 ## Composing transforms
 
 All Bvh-level transforms return new Bvh objects when `inplace=False`, the default. So you can chain them:
@@ -133,7 +137,7 @@ from pybvh.transforms import rotate_angles_vertical, mirror_angles
 # Operate directly on (F, J, 3) Euler arrays
 new_angles, new_pos = rotate_angles_vertical(
     bvh.joint_angles, bvh.root_pos, angle=np.pi / 4,
-    up_idx=1, root_order="ZYX")   # same pivot= as the Bvh-level twin
+    up_idx=1, root_order="ZYX")   # pivot= takes "origin", "root" (the first frame's root) or a point
 
 # Mirror with index pairs
 pairs = bvh.lr_pairs or []

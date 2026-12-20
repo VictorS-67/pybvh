@@ -114,6 +114,12 @@ BODY_LEVEL = {
     "mirror": lambda b: mirror(b),
     "mirror(lateral='x')": lambda b: mirror(b, lateral="x"),
     "mirror, the pairs of one figure given": lambda b: mirror(b, lr_mapping=FIRST_FIGURE_PAIRS),
+    "rotate_vertical(pivot='anchor')": lambda b: b.rotate_vertical(0.4, pivot="anchor"),
+    "random_rotate_vertical(pivot='anchor')": lambda b: b.random_rotate_vertical(
+        pivot="anchor", rng=np.random.default_rng(0)
+    ),
+    "reorient_rest_up": lambda b: b.reorient_rest_up("+z"),
+    "reorient_rest_forward": lambda b: b.reorient_rest_forward("+x"),
 }
 
 
@@ -177,6 +183,14 @@ HIERARCHY_LEVEL = {
     "resample": lambda b: b.resample(2 * b.fps),
     "change_euler_order": lambda b: b.change_euler_order("XYZ", joint="Hips"),
     "scale": lambda b: b.scale(2.0),
+    "translate_root": lambda b: b.translate_root([1.0, 2.0, 3.0]),
+    "random_translate_root": lambda b: b.random_translate_root(rng=np.random.default_rng(0)),
+    "add_position_noise": lambda b: b.add_position_noise(0.5, rng=np.random.default_rng(0)),
+    # World up given: its guess reads the body.
+    "rotate_vertical(world_up='+y')": lambda b: b.rotate_vertical(0.4, world_up="+y"),
+    "random_rotate_vertical(world_up='+y')": lambda b: b.random_rotate_vertical(
+        world_up="+y", rng=np.random.default_rng(0)
+    ),
     "extract_joints": lambda b: b.extract_joints([b.root, "Hips", "Spine", "Hips_2"]),
     "extract_subtree": lambda b: b.extract_subtree("Hips_2"),
     "copy": lambda b: b.copy(),
@@ -280,6 +294,34 @@ class TestHierarchyLevelReturns:
             _ = clip.floor_height
         clip.world_up = "+y"
         assert clip.floor_height < clip.node_positions()[..., 1].mean()
+
+
+class TestVerticalTurn:
+    """``rotate_vertical`` is hierarchy-level: with world up given, it turns
+    the scene about the origin as about any point."""
+
+    @pytest.mark.parametrize("name", TWO_FIGURES)
+    def test_the_origin_pivot_turns_with_world_up_given(self, name):
+        clip = _read(name)
+        turned = clip.rotate_vertical(np.pi / 2, world_up="+y", pivot="origin")
+        # A quarter turn about +y takes (x, z) to (z, -x).
+        for hips in (clip.node_index["Hips"], clip.node_index["Hips_2"]):
+            x, y, z = clip.node_positions(frame=0)[hips]
+            np.testing.assert_allclose(turned.node_positions(frame=0)[hips], [z, y, -x], atol=1e-9)
+
+    @pytest.mark.parametrize("name", TWO_FIGURES)
+    def test_the_origin_pivot_turns_once_world_up_is_set(self, name):
+        clip = _read(name)
+        clip.world_up = "+y"
+        np.testing.assert_array_equal(
+            clip.rotate_vertical(np.pi / 2, pivot="origin").node_positions(),
+            clip.rotate_vertical(np.pi / 2, world_up="+y", pivot="origin").node_positions(),
+        )
+
+    @pytest.mark.parametrize("name", TWO_FIGURES)
+    def test_the_origin_pivot_raises_while_world_up_is_guessed(self, name):
+        with pytest.raises(ValueError, match="no body"):
+            _read(name).rotate_vertical(np.pi / 2, pivot="origin")
 
 
 class TestDrawing:

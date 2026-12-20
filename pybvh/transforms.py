@@ -16,6 +16,7 @@ convention in :mod:`~pybvh.rotations`.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, overload
 
 import numpy as np
@@ -33,6 +34,97 @@ from .tools import (
 
 if TYPE_CHECKING:
     from .bvh import Bvh
+
+
+# =========================================================================
+# The joints that move with the root
+# =========================================================================
+
+
+@dataclass(frozen=True)
+class _MovingJoints:
+    """The moving joints of a clip: the joints that the operations which
+    move or turn the root move or turn.
+
+    On a clip whose root moves, the root alone. On a static root
+    (``CHANNELS 0``), each child of the root in :attr:`Bvh.nodes` order,
+    each a joint with position channels: the static root acts as a root
+    that does not move, and stays at its offset with no rotation. Built by
+    :func:`_moving_joints`, which raises for a child that cannot move.
+
+    Attributes
+    ----------
+    angle_columns : ndarray of int, shape (K,)
+        Each moving joint's column of ``joint_angles``.
+    translation_columns : ndarray of int, shape (K,), or None
+        On a static root, each moving joint's column of
+        ``joint_translations``; ``None`` on a root that moves, whose
+        position is ``root_pos``.
+    static_offset : ndarray, shape (3,), or None
+        On a static root, its offset; ``None`` on a root that moves.
+    """
+
+    angle_columns: npt.NDArray[np.intp]
+    translation_columns: npt.NDArray[np.intp] | None
+    static_offset: npt.NDArray[np.float64] | None
+
+    def positions(self, bvh: Bvh) -> npt.NDArray[np.float64]:
+        """The moving joints' world positions in *bvh*, shape ``(F, K, 3)``: a
+        new array.
+
+        On a root that moves, ``root_pos``; on a static root, each child's
+        translation plus the static root's offset.
+        """
+        motion = bvh._motion_on_skeleton()
+        if self.translation_columns is None:
+            return motion["root_pos"][:, None, :].copy()
+        assert self.static_offset is not None  # set with translation_columns
+        return motion["joint_translations"][:, self.translation_columns] + self.static_offset
+
+    def motion_at(
+        self, bvh: Bvh, positions: npt.NDArray[np.float64]
+    ) -> dict[str, npt.NDArray[np.float64]]:
+        """The motion arrays that put the moving joints of *bvh* at the world
+        *positions*, shape ``(F, K, 3)``, as keywords of ``_set_motion``.
+
+        On a root that moves, ``root_pos``. On a static root,
+        ``joint_translations``, each child's column taking its position
+        less the static root's offset; the static root's ``root_pos`` and
+        the other columns stay.
+        """
+        if self.translation_columns is None:
+            return {"root_pos": positions[:, 0]}
+        assert self.static_offset is not None  # set with translation_columns
+        translations = bvh._motion_on_skeleton()["joint_translations"].copy()
+        translations[:, self.translation_columns] = positions - self.static_offset
+        return {"joint_translations": translations}
+
+
+def _moving_joints(bvh: Bvh, operation: str) -> _MovingJoints:
+    """The moving joints of *bvh* (see :class:`_MovingJoints`).
+
+    Raises ``ValueError``, naming it, for a child of a static root that
+    declares no position channels (a joint that declares rotation channels
+    only, or an end site): it cannot move with the others. *operation* is
+    the caller's name, for the message. The callers read it before they
+    change anything, so an ``inplace=True`` call that raises leaves the clip
+    unchanged.
+    """
+    topology = bvh.fk_topology
+    if not bvh.root.is_static():
+        return _MovingJoints(topology.joint_idx[[0]], None, None)
+    position = {id(node): i for i, node in enumerate(bvh.nodes)}
+    children = [position[id(child)] for child in bvh.root.children]
+    for i in children:
+        if topology.translation_idx[i] < 0:
+            raise ValueError(
+                f"{operation} acts on each child of the static root {bvh.root.name!r} "
+                f"(CHANNELS 0) as on a root that moves, but {bvh.nodes[i].name!r} declares "
+                f"no position channels, so it cannot move with the others."
+            )
+    return _MovingJoints(
+        topology.joint_idx[children], topology.translation_idx[children], bvh.root.offset.copy()
+    )
 
 
 # =========================================================================
@@ -60,6 +152,12 @@ def translate_root(
 ) -> Bvh | None:
     """Shift the root position by a constant 3-D offset.
 
+    On a static root (``CHANNELS 0``), every tree below the root moves
+    instead: the offset is added to each child's translation (its column of
+    ``joint_translations``) in every frame, as it is added to the
+    ``root_pos`` of a root that moves. The static root stays at its offset
+    with no rotation.
+
     Parameters
     ----------
     bvh : Bvh
@@ -77,15 +175,18 @@ def translate_root(
     ------
     ValueError
         If ``offset`` is not of shape ``(3,)``, or if the root is static
-        (``CHANNELS 0``): it stays at its offset.
+        and a child of it declares no position channels (a joint that
+        declares rotation channels only, or an end site): that child cannot
+        move with the others. The error names it, and an ``inplace=True``
+        call leaves *bvh* unchanged.
     """
-    bvh._refuse_static_root("translate_root moves the root")
+    moving = _moving_joints(bvh, "translate_root")
     off = np.asarray(offset, dtype=np.float64)
     if off.shape != (3,):
         raise ValueError(f"offset must have shape (3,), got {off.shape}")
 
     target = bvh if inplace else bvh.copy()
-    target._set_motion(root_pos=target.root_pos + off)  # broadcast (F,3)+(3,)
+    target._set_motion(**moving.motion_at(target, moving.positions(target) + off))  # (F,K,3)+(3,)
     if inplace:
         return None
     return target
@@ -97,6 +198,10 @@ def random_translate_root(
     rng: np.random.Generator | None = None,
 ) -> Bvh:
     """Translate root by a random offset sampled uniformly per axis.
+
+    Draws one offset and applies it with :func:`translate_root`, so on a
+    static root (``CHANNELS 0``) it moves every tree below the root by that
+    offset, and raises as :func:`translate_root` raises.
 
     Parameters
     ----------
@@ -230,14 +335,22 @@ def add_position_noise(
 ) -> Bvh | None:
     """Add zero-mean Gaussian noise to the root translation.
 
+    On a static root (``CHANNELS 0``), every tree below the root moves
+    instead: one noise array of shape ``(F, 3)`` is drawn, as for a root
+    that moves, and added to each child's translation (its column of
+    ``joint_translations``). Each frame thus has one noise vector, the same
+    for every child, so the trees keep their places relative to each other.
+    The static root stays at its offset with no rotation.
+
     Parameters
     ----------
     bvh : Bvh
         Input motion.
     sigma : float
-        Standard deviation of the noise added to ``root_pos``, in the
-        skeleton's length unit — the same unit as the bone offsets, so
-        it scales with the file rather than being absolute. There is no
+        Standard deviation of the noise added to ``root_pos`` (on a static
+        root, to each child's translation), in the skeleton's length unit —
+        the same unit as the bone offsets, so it scales with the file
+        rather than being absolute. There is no
         ``degrees=`` here because this is a length, not an angle.
         ``0`` is a no-op and draws nothing from ``rng``.
     rng : numpy.random.Generator or None
@@ -252,14 +365,17 @@ def add_position_noise(
     Raises
     ------
     ValueError
-        If ``sigma`` is negative, or if the root is static
-        (``CHANNELS 0``): it stays at its offset.
+        If ``sigma`` is negative, or if the root is static and a child of
+        it declares no position channels (a joint that declares rotation
+        channels only, or an end site): that child cannot move with the
+        others. The error names it, and an ``inplace=True`` call leaves
+        *bvh* unchanged.
 
     See Also
     --------
     add_rotation_noise : The joint-angle counterpart.
     """
-    bvh._refuse_static_root("add_position_noise moves the root")
+    moving = _moving_joints(bvh, "add_position_noise")
     if sigma < 0:
         raise ValueError(f"sigma must be >= 0, got {sigma}")
     if rng is None:
@@ -267,7 +383,10 @@ def add_position_noise(
 
     target = bvh if inplace else bvh.copy()
     if sigma > 0:
-        target._set_motion(root_pos=target.root_pos + rng.normal(0.0, sigma, target.root_pos.shape))
+        positions = moving.positions(target)
+        # One noise vector per frame, the same for every moving joint.
+        noise = rng.normal(0.0, sigma, (len(positions), 3))
+        target._set_motion(**moving.motion_at(target, positions + noise[:, None, :]))
     if inplace:
         return None
     return target
@@ -523,7 +642,9 @@ def rotate_angles_vertical(
         ``(3,)`` point turns about a fixed landmark. Only the two
         horizontal components are read — every point on a vertical line
         spans the same rotation axis — so ``"root"`` is equivalently the
-        first-frame root projected to the ground plane.
+        first-frame root projected to the ground plane. The Bvh-level
+        :func:`rotate_vertical` takes ``"anchor"``, the body anchor's
+        point, in place of ``"root"``.
 
     Returns
     -------
@@ -573,6 +694,28 @@ def rotate_angles_vertical(
 # =========================================================================
 
 
+def _bvh_vertical_pivot(bvh: Bvh, pivot: str | npt.ArrayLike) -> str | npt.ArrayLike:
+    """Resolve the ``pivot=`` of :func:`rotate_vertical` to one that
+    :func:`rotate_angles_vertical` takes.
+
+    ``"anchor"`` becomes the body anchor's world position at frame 0; the
+    kernel drops its up component, as from every point. ``"origin"`` and
+    an explicit point pass through, and the kernel checks the point's
+    shape. The kernel's own ``"root"`` is not a pivot of the clip.
+    """
+    if not isinstance(pivot, str):
+        return pivot
+    if pivot == "origin":
+        return pivot
+    if pivot != "anchor":
+        raise ValueError(f"pivot must be 'origin', 'anchor', or a (3,) point, got {pivot!r}")
+    if bvh.frame_count == 0:
+        raise ValueError(
+            "pivot='anchor' needs at least one frame to read the body anchor's position from"
+        )
+    return bvh._body_anchor_positions()[0]
+
+
 @overload
 def rotate_vertical(
     bvh: Bvh,
@@ -606,6 +749,17 @@ def rotate_vertical(
     modified.  Child joints are in parent-local coordinates and are
     unaffected.
 
+    On a static root (``CHANNELS 0``), every tree below the root turns
+    instead, as a root that moves turns: each child of the root takes the
+    vertical turn before its own rotation, and its world position (the
+    static root's offset plus its translation) turns about the pivot; its
+    translation takes the turned position less the static root's offset.
+    The static root stays at its offset with no rotation.
+
+    The turn needs no body, except for ``pivot="anchor"``, but the guess of
+    world up reads the body: on a clip with no body, give ``world_up=`` or
+    set the clip's ``world_up``.
+
     Parameters
     ----------
     bvh : Bvh
@@ -617,17 +771,22 @@ def rotate_vertical(
         Signed axis string (e.g. ``'+y'``).  Auto-detected if None.
     degrees : bool, optional
         If True, interpret ``angle`` in degrees. Default False (radians).
-    pivot : {"origin", "root"} or array-like of shape (3,), optional
+    pivot : {"origin", "anchor"} or array-like of shape (3,), optional
         World-space point the motion turns about. Default ``"origin"``,
         the world origin: a character standing away from it sweeps
         through space along an arc rather than turning where it stands.
-        ``"root"`` is that turn-in-place — it pivots about the first
-        frame's root position, projected to the ground plane. An
-        explicit ``(3,)`` point pivots about a fixed landmark (a dataset
-        capture centre, a stage mark). Only the two horizontal
-        components of a point are read: every point on a vertical line
-        spans the same rotation axis, so the up-axis component is
-        dropped and heights come through untouched.
+        ``"anchor"`` is that turn-in-place — it pivots about the
+        :attr:`~pybvh.Bvh.body_anchor`'s position at the first frame,
+        projected to the plane perpendicular to the up axis of the turn:
+        under the clip's own world up, the point that
+        ``node_positions(centered="first_ground")`` subtracts; with
+        another ``world_up=``, the projection along that axis. On a clip
+        whose body anchor is its root, that is the first frame's root
+        position. An explicit ``(3,)`` point pivots about a fixed
+        landmark (a dataset capture centre, a stage mark). Only the two
+        horizontal components of a point are read: every point on a
+        vertical line spans the same rotation axis, so the up-axis
+        component is dropped and heights come through untouched.
     inplace : bool, optional
         If True, modify *bvh* and return None.
 
@@ -638,17 +797,24 @@ def rotate_vertical(
     Raises
     ------
     ValueError
-        If the root is static (``CHANNELS 0``): it does not move or
-        rotate.
+        If the root is static (``CHANNELS 0``) and a child of it declares
+        no position channels (a joint that declares rotation channels
+        only, or an end site): that child cannot move with the others. The
+        error names it, and an ``inplace=True`` call leaves *bvh*
+        unchanged. If ``pivot="anchor"`` and the clip has no frame, or no
+        body (:attr:`~pybvh.Bvh.body_anchor` is ``None``); the error of
+        the latter names the candidates.
 
     Notes
     -----
-    The pivot moves only the root trajectory — the root's world
-    rotation, and every child joint's parent-local angles, are identical
-    for any pivot. Equivalently, ``pivot="root"`` is *center on the
-    first-frame root → rotate about the origin → un-center*: a pipeline
-    that already centers its clips gets turn-in-place from the default
-    and needs no ``pivot=`` at all.
+    The pivot moves only the root trajectory (on a static root, each child's
+    translations) — the root's world rotation, and every child joint's
+    parent-local angles, are identical for any pivot. Equivalently,
+    ``pivot="anchor"`` is *center on the first-frame body anchor in the plane
+    perpendicular to the up axis of the turn → rotate about the origin →
+    un-center*: a pipeline that already centers its clips gets turn-in-place
+    from the default and needs no ``pivot=`` at all.
+
 
     Randomized pivots are deliberately not offered here (unlike
     ``angle``, which has :func:`random_rotate_vertical`). A random pivot
@@ -657,7 +823,10 @@ def rotate_vertical(
     which distribution to draw from is a pipeline's decision, not a
     motion's.
     """
-    bvh._refuse_static_root("rotate_vertical turns the root")
+    moving = _moving_joints(bvh, "rotate_vertical")
+    # Read on the clip given, before the copy, whose cache of positions
+    # it may reuse.
+    kernel_pivot = _bvh_vertical_pivot(bvh, pivot)
     target = bvh if inplace else bvh.copy()
 
     # Determine up axis — use the Bvh's world_up property so manual
@@ -668,17 +837,26 @@ def rotate_vertical(
         axis_str = _validate_axis_string(world_up)
     up_idx, up_sign = _axis_index_sign(axis_str)
 
-    root_order = "".join(target.root.rot_channels)
-    new_angles, new_root_pos = rotate_angles_vertical(
-        target._motion_on_skeleton()["joint_angles"],
-        target.root_pos,
-        angle * up_sign,
-        up_idx,
-        root_order,
-        degrees=degrees,
-        pivot=pivot,
-    )
-    target._set_motion(root_pos=new_root_pos, joint_angles=new_angles)
+    # Each moving joint turns as the kernel turns a root: its own column of
+    # angles, in its own Euler order, and its world position. A loop, since
+    # the kernel takes one Euler order and the children of a static root
+    # may each declare their own; there are as many as the root has
+    # children, a handful.
+    angles = target._motion_on_skeleton()["joint_angles"].copy()
+    positions = moving.positions(target)
+    orders = target.fk_topology.euler_orders
+    for k, column in enumerate(moving.angle_columns):
+        turned, positions[:, k] = rotate_angles_vertical(
+            angles[:, [column]],
+            positions[:, k],
+            angle * up_sign,
+            up_idx,
+            orders[column],
+            degrees=degrees,
+            pivot=kernel_pivot,
+        )
+        angles[:, column] = turned[:, 0]
+    target._set_motion(joint_angles=angles, **moving.motion_at(target, positions))
 
     if inplace:
         return None
@@ -695,6 +873,10 @@ def random_rotate_vertical(
 ) -> Bvh:
     """Rotate motion by a random angle around the vertical axis.
 
+    Draws one angle and applies it with :func:`rotate_vertical`, so on a
+    static root (``CHANNELS 0``) it turns every tree below the root by that
+    angle, and raises as :func:`rotate_vertical` raises.
+
     Parameters
     ----------
     bvh : Bvh
@@ -707,7 +889,7 @@ def random_rotate_vertical(
     degrees : bool, optional
         If True, interpret ``angle_range`` in degrees. Default False
         (radians).
-    pivot : {"origin", "root"} or array-like of shape (3,), optional
+    pivot : {"origin", "anchor"} or array-like of shape (3,), optional
         World-space point to turn about, as in :func:`rotate_vertical`.
         Only the *angle* is random; the pivot is fixed for the call.
     rng : numpy.random.Generator or None
@@ -1051,11 +1233,12 @@ def mirror(
 def _apply_similarity_to_joints(
     angles: npt.NDArray[np.float64],
     joints: list,
-    R_left: npt.NDArray[np.float64],
+    R_left: npt.NDArray[np.float64] | None,
     R_right: npt.NDArray[np.float64],
     joint_indices=None,
 ) -> None:
-    """Apply ``R_j' = R_left @ R_j @ R_right`` to selected joints, in place.
+    """Apply ``R_j' = R_left @ R_j @ R_right`` to selected joints, in place;
+    ``R_j' = R_j @ R_right`` when *R_left* is ``None``.
 
     Uses the per-joint-order overload of ``euler_to_rotmat`` /
     ``rotmat_to_euler`` so both conversions vectorize across the
@@ -1065,48 +1248,62 @@ def _apply_similarity_to_joints(
         joint_indices = list(range(len(joints)))
     else:
         joint_indices = list(joint_indices)
+    if not joint_indices:
+        return
 
     sel = np.asarray(joint_indices)
     per_joint = [_euler_order(joints[j]) for j in joint_indices]
 
     block = angles[:, sel]  # (F, G, 3)
     R_j = rotations.euler_to_rotmat(block, per_joint)  # (F, G, 3, 3)
-    R_j_new = R_left @ R_j @ R_right
+    R_j_new = R_j @ R_right if R_left is None else R_left @ R_j @ R_right
     angles[:, sel] = rotations.rotmat_to_euler(R_j_new, per_joint)
 
 
-def _reorient_rest(target: Bvh, R_fix: npt.NDArray[np.float64]) -> None:
+def _reorient_rest(target: Bvh, R_fix: npt.NDArray[np.float64], moving: _MovingJoints) -> None:
     """Rotate rest-pose offsets and joint translations by ``R_fix``,
     compensating rotations in place.
 
     Shared core of :func:`reorient_rest_up` and
     :func:`reorient_rest_forward`.  FK positions are unchanged:
-    the root rotation absorbs the inverse (``R_root' = R_root @ R_fixᵀ``)
-    and every other joint gets the similarity transform
-    ``R_j' = R_fix @ R_j @ R_fixᵀ``.  ``root_pos`` and ``world_up`` are
-    not touched (the world frame is unchanged).
+    each moving joint of *moving* absorbs the inverse
+    (``R_m' = R_m @ R_fixᵀ``) and every other joint gets the
+    similarity transform ``R_j' = R_fix @ R_j @ R_fixᵀ``.  ``root_pos``
+    and ``world_up`` are not touched (the world frame is unchanged). On a
+    static root (``CHANNELS 0``), the moving joints are its children: their
+    translations stay, as ``root_pos`` stays, and so do the static root's
+    offset and its zero rotation.
     """
     R_fix_inv = R_fix.T  # orthogonal → inverse = transpose
 
     # 1. Rotate all offsets, and the translations that stand in for them
     motion = target._motion_on_skeleton()
-    target._replace_offsets(
-        target._offsets() @ R_fix.T, translations=motion["joint_translations"] @ R_fix.T
-    )
+    offsets = target._offsets() @ R_fix.T
+    translations = motion["joint_translations"] @ R_fix.T
+    if moving.translation_columns is not None:
+        # A static root and its children's translations place the top
+        # joints in the world, as root_pos places a root that moves.
+        assert moving.static_offset is not None  # set with translation_columns
+        offsets[0] = moving.static_offset
+        translations[:, moving.translation_columns] = motion["joint_translations"][
+            :, moving.translation_columns
+        ]
+    target._replace_offsets(offsets, translations=translations)
 
     # 2. Compensate joint rotations so FK positions are unchanged
     joints = [n for n in target.nodes if not n.is_end_site()]
     angles_copy = motion["joint_angles"].copy()
 
-    # Root (index 0): right-multiply by R_fix_inv only
-    root_order = "".join(joints[0].rot_channels)  # type: ignore[attr-defined]
-    R_root = rotations.euler_to_rotmat(angles_copy[:, 0], root_order)
-    angles_copy[:, 0] = rotations.rotmat_to_euler(R_root @ R_fix_inv, root_order)
-
-    # All other joints: full similarity
+    # Top joints: right-multiply by R_fix_inv only
     _apply_similarity_to_joints(
-        angles_copy, joints, R_fix, R_fix_inv, joint_indices=range(1, len(joints))
+        angles_copy, joints, None, R_fix_inv, joint_indices=moving.angle_columns
     )
+
+    # All other joints but a static root, whose row stays zero: full similarity
+    first = 0 if moving.translation_columns is None else 1
+    moving_set = set(moving.angle_columns.tolist())
+    others = [j for j in range(first, len(joints)) if j not in moving_set]
+    _apply_similarity_to_joints(angles_copy, joints, R_fix, R_fix_inv, joint_indices=others)
 
     target._set_motion(joint_angles=angles_copy)
 
@@ -1228,6 +1425,12 @@ def reorient_rest_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | None
 
     The rotation is chosen as :func:`reorient_world_up` chooses it.
 
+    On a static root (``CHANNELS 0``), each child of the root takes the
+    compensating rotation that a root that moves takes, and keeps its
+    translation, as ``root_pos`` stays; its offset turns with the rest
+    pose. The static root keeps its offset and its zero rotation, so the
+    FK positions are unchanged here too.
+
     Parameters
     ----------
     bvh : Bvh
@@ -1250,10 +1453,12 @@ def reorient_rest_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | None
     ------
     ValueError
         If the rest pose is degenerate (no up axis can be inferred), or
-        if the root is static (``CHANNELS 0``): the root would have to
-        take the inverse turn, and a static root does not rotate.
+        the clip has no body (:attr:`~pybvh.Bvh.body_anchor` is ``None``),
+        whose error names the candidates; or if the root is static and a
+        child of it declares no position channels, naming it: its position
+        is its offset, which turns with the rest pose.
     """
-    bvh._refuse_static_root("reorient_rest_up turns the root to keep the motion in place")
+    moving = _moving_joints(bvh, "reorient_rest_up")
     current_rest_up = _required_rest_up(bvh)
     new_up = _validate_axis_string(new_up)
 
@@ -1263,7 +1468,7 @@ def reorient_rest_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | None
         return None if inplace else target
 
     R = rotations._axis_aligned_rotation(_axis_to_vector(current_rest_up), _axis_to_vector(new_up))
-    _reorient_rest(target, R)
+    _reorient_rest(target, R, moving)
     return None if inplace else target
 
 
@@ -1282,6 +1487,12 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
     whatever :attr:`~pybvh.bvh.Bvh.world_up` is, so ``rest_up`` is the
     same afterwards and :attr:`~pybvh.bvh.Bvh.rest_forward` is
     ``new_forward``. ``new_forward`` must not be parallel to ``rest_up``.
+
+    On a static root (``CHANNELS 0``), each child of the root takes the
+    compensating rotation that a root that moves takes, and keeps its
+    translation, as ``root_pos`` stays; its offset turns with the rest
+    pose. The static root keeps its offset and its zero rotation, so the
+    FK positions are unchanged here too.
 
     Parameters
     ----------
@@ -1305,13 +1516,15 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
     Raises
     ------
     ValueError
-        If the rest pose is degenerate (no up axis can be inferred),
-        ``new_forward`` is parallel to ``rest_up``, or the root is static
-        (``CHANNELS 0``): the root would have to take the inverse turn,
-        and a static root does not rotate.
+        If the rest pose is degenerate (no up axis can be inferred), the
+        clip has no body (:attr:`~pybvh.Bvh.body_anchor` is ``None``),
+        whose error names the candidates, or ``new_forward`` is parallel
+        to ``rest_up``; or if the root is static and a child of it
+        declares no position channels, naming it: its position is its
+        offset, which turns with the rest pose.
     """
     new_forward = _validate_axis_string(new_forward)
-    bvh._refuse_static_root("reorient_rest_forward turns the root to keep the motion in place")
+    moving = _moving_joints(bvh, "reorient_rest_forward")
     rest_up = _required_rest_up(bvh)
     if rest_up[1] == new_forward[1]:
         raise ValueError(f"new_forward ({new_forward}) cannot be parallel to rest_up ({rest_up})")
@@ -1326,5 +1539,5 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
     R = rotations._axis_aligned_rotation(
         _axis_to_vector(current_fwd), _axis_to_vector(new_forward), about=_axis_to_vector(rest_up)
     )
-    _reorient_rest(target, R)
+    _reorient_rest(target, R, moving)
     return None if inplace else target

@@ -7337,7 +7337,7 @@ class TestRotateVerticalPivot:
         np.testing.assert_array_equal(default.root_pos, explicit.root_pos)
         np.testing.assert_array_equal(default.joint_angles, explicit.joint_angles)
 
-    def test_root_pivot_holds_the_first_frame_in_place(self, bvh_example):
+    def test_anchor_pivot_holds_a_root_anchor_s_first_frame_in_place(self, bvh_example):
         from pybvh.transforms import rotate_vertical
 
         up = bvh_example.world_up_axis.index
@@ -7346,12 +7346,12 @@ class TestRotateVerticalPivot:
             "fixture must start away from the vertical axis for this to bite"
         )
 
-        turned = rotate_vertical(bvh_example, angle=np.pi / 3, pivot="root")
+        turned = rotate_vertical(bvh_example, angle=np.pi / 3, pivot="anchor")
         swept = rotate_vertical(bvh_example, angle=np.pi / 3)
         np.testing.assert_allclose(turned.root_pos[0], start, atol=1e-12)
         assert not np.allclose(swept.root_pos[0], start, atol=1e-6)
 
-    def test_root_pivot_equals_center_rotate_uncenter(self, bvh_example):
+    def test_anchor_pivot_equals_center_rotate_uncenter(self, bvh_example):
         """The identity the docstring promises for already-centered pipelines."""
         from pybvh.transforms import rotate_vertical, translate_root
 
@@ -7359,11 +7359,34 @@ class TestRotateVerticalPivot:
         offset = bvh_example.root_pos[0].copy()
         offset[up] = 0.0
 
-        turned = rotate_vertical(bvh_example, angle=0.7, pivot="root")
+        turned = rotate_vertical(bvh_example, angle=0.7, pivot="anchor")
         centered = translate_root(bvh_example, -offset)
         recentered = translate_root(rotate_vertical(centered, angle=0.7), offset)
         np.testing.assert_allclose(turned.root_pos, recentered.root_pos, atol=1e-10)
         np.testing.assert_allclose(turned.joint_angles, recentered.joint_angles, atol=1e-12)
+
+    def test_anchor_pivot_holds_the_body_anchor_in_place_above_a_reference_root(self):
+        from pybvh.transforms import rotate_vertical, translate_root
+
+        # The hips, the body anchor, travel below a reference root that
+        # stays put; from frame 2 on, the hips stand 12 units from it in
+        # the ground plane, and the clip is moved off the origin.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            loaded = read_bvh_file(BVH_DATA_DIR / "synthetic" / "reference_humanoid_6ch.bvh")
+        clip = translate_root(loaded, [30.0, 0.0, -40.0])[2:]
+        hips = clip.node_index["Hips"]
+        assert clip.body_anchor is clip.nodes[hips]
+        start = clip.node_positions(frame=0)[hips]
+        root_ground = clip.root_pos[0].copy()
+        root_ground[1] = 0.0
+
+        turned = rotate_vertical(clip, angle=np.pi / 3, pivot="anchor")
+        np.testing.assert_allclose(turned.node_positions(frame=0)[hips], start, atol=1e-9)
+        # The turns about the origin and about the root move the hips.
+        for pivot in ("origin", root_ground):
+            other = rotate_vertical(clip, angle=np.pi / 3, pivot=pivot)
+            assert not np.allclose(other.node_positions(frame=0)[hips], start, atol=1e-6)
 
     def test_explicit_point_is_the_fixed_point(self, bvh_example):
         from pybvh.transforms import rotate_vertical
@@ -7384,7 +7407,7 @@ class TestRotateVerticalPivot:
         from pybvh.transforms import rotate_vertical
 
         origin = rotate_vertical(bvh_example, angle=1.1)
-        rooted = rotate_vertical(bvh_example, angle=1.1, pivot="root")
+        rooted = rotate_vertical(bvh_example, angle=1.1, pivot="anchor")
         # Root world rotation and every parent-local angle are pivot-independent.
         np.testing.assert_array_equal(rooted.joint_angles, origin.joint_angles)
 
@@ -7415,9 +7438,12 @@ class TestRotateVerticalPivot:
         rotate_vertical(bvh_example, angle=0.4, pivot=point)
         np.testing.assert_array_equal(point, [1.0, 2.0, 3.0])
 
-    def test_array_level_matches_bvh_level(self, bvh_example):
+    def test_anchor_pivot_on_a_root_anchor_is_the_array_level_root_pivot(self, bvh_example):
+        # The array level keeps "root", the first frame's root position; on
+        # a clip whose body anchor is its root, "anchor" is that point.
         from pybvh.transforms import rotate_angles_vertical, rotate_vertical
 
+        assert bvh_example.body_anchor is bvh_example.root
         up_idx = bvh_example.world_up_axis.index
         up_sign = bvh_example.world_up_axis.sign
         order = "".join(bvh_example.root.rot_channels)
@@ -7429,7 +7455,7 @@ class TestRotateVerticalPivot:
             order,
             pivot="root",
         )
-        expected = rotate_vertical(bvh_example, angle=0.6, pivot="root")
+        expected = rotate_vertical(bvh_example, angle=0.6, pivot="anchor")
         np.testing.assert_array_equal(pos, expected.root_pos)
         np.testing.assert_array_equal(angles, expected.joint_angles)
 
@@ -7437,14 +7463,14 @@ class TestRotateVerticalPivot:
         from pybvh.transforms import random_rotate_vertical
 
         start = bvh_example.root_pos[0]
-        turned = random_rotate_vertical(bvh_example, pivot="root", rng=np.random.default_rng(3))
+        turned = random_rotate_vertical(bvh_example, pivot="anchor", rng=np.random.default_rng(3))
         np.testing.assert_allclose(turned.root_pos[0], start, atol=1e-12)
 
     def test_method_parity(self, bvh_example):
         from pybvh.transforms import rotate_vertical
 
-        r_func = rotate_vertical(bvh_example, angle=0.9, pivot="root")
-        r_meth = bvh_example.rotate_vertical(0.9, pivot="root")
+        r_func = rotate_vertical(bvh_example, angle=0.9, pivot="anchor")
+        r_meth = bvh_example.rotate_vertical(0.9, pivot="anchor")
         np.testing.assert_array_equal(r_func.root_pos, r_meth.root_pos)
 
     def test_unknown_pivot_name_raises(self, bvh_example):
@@ -7459,13 +7485,35 @@ class TestRotateVerticalPivot:
         with pytest.raises(ValueError, match=r"shape \(3,\)"):
             rotate_vertical(bvh_example, angle=0.4, pivot=[1.0, 2.0])
 
-    def test_root_pivot_without_frames_raises(self):
+    def test_array_level_root_pivot_without_frames_raises(self):
         from pybvh.transforms import rotate_angles_vertical
 
         with pytest.raises(ValueError, match="at least one frame"):
             rotate_angles_vertical(
                 np.zeros((0, 4, 3)), np.zeros((0, 3)), 0.4, 1, "ZYX", pivot="root"
             )
+
+    def test_anchor_pivot_without_frames_raises(self, bvh_example):
+        from pybvh.transforms import rotate_vertical
+
+        with pytest.raises(ValueError, match="pivot='anchor' needs at least one frame"):
+            rotate_vertical(bvh_example[0:0], angle=0.4, pivot="anchor")
+
+    @pytest.mark.parametrize(
+        "turn",
+        [
+            lambda b: b.rotate_vertical(0.4, pivot="root"),
+            lambda b: b.random_rotate_vertical(pivot="root", rng=np.random.default_rng(0)),
+        ],
+        ids=["rotate_vertical", "random_rotate_vertical"],
+    )
+    def test_root_pivot_is_an_unknown_pivot(self, bvh_example, turn):
+        # "root" became "anchor"; the error lists the pivots there are.
+        with pytest.raises(ValueError, match="pivot must be") as raised:
+            turn(bvh_example)
+        assert "'anchor'" in str(raised.value)
+        assert "'origin'" in str(raised.value)
+        assert "(3,) point" in str(raised.value)
 
 
 class TestAutoDetectLRMapping:

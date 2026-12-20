@@ -112,18 +112,6 @@ def clip(tmp_path):
 class TestRefusals:
     """The operations and setters that would move or turn the static root."""
 
-    def test_translate_root(self, clip):
-        with pytest.raises(ValueError, match=_STATIC):
-            clip.translate_root([1, 0, 0])
-
-    def test_add_position_noise(self, clip):
-        with pytest.raises(ValueError, match=_STATIC):
-            clip.add_position_noise(1.0, rng=np.random.default_rng(0))
-
-    def test_rotate_vertical(self, clip):
-        with pytest.raises(ValueError, match=_STATIC):
-            clip.rotate_vertical(np.pi / 2)
-
     def test_the_root_pos_setter(self, clip):
         with pytest.raises(ValueError, match=_STATIC):
             clip.root_pos = np.zeros((2, 3))
@@ -196,14 +184,6 @@ class TestOffsetEdits:
 
 
 class TestReorientation:
-    def test_reorient_rest_up_refuses(self, clip):
-        with pytest.raises(ValueError, match=_STATIC):
-            clip.reorient_rest_up("+z")
-
-    def test_reorient_rest_forward_refuses(self, clip):
-        with pytest.raises(ValueError, match=_STATIC):
-            clip.reorient_rest_forward("+x")
-
     def test_reorient_world_up_turns_the_root_with_the_world(self, clip):
         clip.world_up = "+y"
         turned = clip.reorient_world_up("+z")

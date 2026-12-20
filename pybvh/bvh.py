@@ -2200,14 +2200,18 @@ class Bvh:
         ``"anchor_ground"`` modes,
         :meth:`auto_detect_feet`, :meth:`foot_contacts`,
         :meth:`ground_contacts`, :meth:`skeleton_size`, the gait
-        descriptors and :meth:`mirror`. The operations that treat all nodes alike work as on any clip:
-        reading, writing, forward kinematics, the derivatives, slicing,
-        concatenation, :meth:`resample`, the Euler orders,
-        :meth:`scale`, :meth:`extract_joints` and the bounding volumes.
-        The scene ground (:attr:`floor_height`) and drawing read world
-        up, whose guess is body-level: they work once :attr:`world_up`
-        is set or the anchor named. Reading the anchor,
-        :attr:`orientation_report` and :attr:`lr_mapping` never raises.
+        descriptors, :meth:`mirror`, ``rotate_vertical(pivot="anchor")``,
+        and :meth:`reorient_rest_up` and :meth:`reorient_rest_forward`,
+        which read :attr:`rest_up`. The operations that treat all nodes alike
+        work as on any clip: reading, writing, forward kinematics, the
+        derivatives, slicing, concatenation, :meth:`resample`, the Euler
+        orders, :meth:`scale`, :meth:`extract_joints`, :meth:`translate_root`,
+        :meth:`add_position_noise` and the bounding volumes. The scene ground
+        (:attr:`floor_height`), drawing and :meth:`rotate_vertical` read world
+        up, whose guess is body-level: they work once :attr:`world_up` is set
+        or the anchor named, and :meth:`rotate_vertical` also with
+        ``world_up=`` given. Reading the anchor, :attr:`orientation_report` and
+        :attr:`lr_mapping` never raises.
 
         Raises
         ------

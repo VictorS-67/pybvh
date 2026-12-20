@@ -13,6 +13,7 @@ import numpy.testing as npt
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
+from default_rest_forward_clips import NO_PAIR_CLIPS, example_without_lr_mapping
 from synthetic_bvh import (
     make_disagreement_bvh,
     make_neg_z_up_bvh,
@@ -857,25 +858,6 @@ class TestReorientRestForward:
         npt.assert_allclose(coords_before, coords_after, atol=1e-10)
 
 
-def _without_lr_mapping(path: str) -> Bvh:
-    clip = read_bvh_file(path)
-    clip.lr_mapping = None
-    return clip
-
-
-# Clips whose rest forward is the default for want of an L/R pair (#234),
-# each with its default and an axis that is not, both perpendicular to its
-# rest up: no_lr_pairs.bvh has rest up +y and the default +z, bvh_test1.bvh
-# with no mapping rest up +z and the default +x.
-NO_PAIR_CLIPS = {
-    "no_lr_pairs": (
-        lambda: read_bvh_file(str(BVH_DIR / "synthetic" / "no_lr_pairs.bvh")),
-        "+z",
-        "-z",
-    ),
-    "bvh_test1, lr_mapping=None": (lambda: _without_lr_mapping(EXAMPLE), "+x", "-x"),
-}
-
 REST_FORWARD_CALLS = {
     "function": lambda clip, target: transforms.reorient_rest_forward(clip, target),
     "function, in place": lambda clip, target: transforms.reorient_rest_forward(
@@ -946,7 +928,7 @@ class TestReorientRestForwardRefusesADefault:
 
     def test_the_messages(self):
         with pytest.raises(ValueError) as no_pair:
-            _without_lr_mapping(EXAMPLE).reorient_rest_forward("-x")
+            example_without_lr_mapping().reorient_rest_forward("-x")
         assert str(no_pair.value) == (
             "reorient_rest_forward cannot turn this clip: pybvh reads the direction the "
             "rest pose faces from a left/right pair of joints in the body, and finds "
@@ -1002,7 +984,7 @@ class TestReorientRestForwardRefusesADefault:
     def test_naming_one_pair_lets_the_clip_turn(self):
         # bvh_test1.bvh with one pair named one way faces +y, read from
         # its L/R geometry.
-        clip = _without_lr_mapping(EXAMPLE)
+        clip = example_without_lr_mapping()
         clip.lr_mapping = {"LeftArm": "RightArm"}
         assert clip.orientation_report.rest_forward_source == "lr_geometry"
         turned = clip.reorient_rest_forward("-y")

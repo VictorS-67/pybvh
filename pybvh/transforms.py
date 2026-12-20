@@ -1121,12 +1121,10 @@ def mirror(
     # `_rest_left_of`, where the clip's own pairs find none.
     bvh._body_anchor_index()
 
-    target = bvh._edit_target(inplace)
-
     # --- Detect L/R pairs (first, so we can fail fast with a clear error) ---
     explicit_mapping = lr_mapping is not None
     if lr_mapping is None:
-        lr_mapping = target.lr_mapping
+        lr_mapping = bvh.lr_mapping
 
     if not lr_mapping:
         raise ValueError(
@@ -1143,14 +1141,14 @@ def mirror(
     # resolved strictly so typos raise instead of producing silently
     # half-mirrored output; the cached `Bvh.lr_mapping` was already
     # validated on assignment.
-    resolved = target._lr_node_pairs_of(lr_mapping)
+    resolved = bvh._lr_node_pairs_of(lr_mapping)
     if explicit_mapping and resolved.unknown_names:
         raise ValueError(
             f"lr_mapping references unknown joint names: "
             f"{resolved.unknown_names}. Check against `bvh.joint_names`."
         )
-    joints = [n for n in target.nodes if isinstance(n, BvhJoint)]
-    lr_j_pairs = resolved.joint_space_pairs(target.fk_topology.joint_idx)
+    joints = [n for n in bvh.nodes if isinstance(n, BvhJoint)]
+    lr_j_pairs = resolved.joint_space_pairs(bvh.fk_topology.joint_idx)
 
     # A pair swaps its translation columns, so both joints of a pair
     # translate or neither does: a one-sided pair has no column to swap
@@ -1181,7 +1179,7 @@ def mirror(
     # for mirroring (reflecting across the plane perpendicular to the
     # axis is the same operation whether the axis points left or right).
     if lateral is None:
-        rest_left = target._rest_left_of(lr_mapping)
+        rest_left = bvh._rest_left_of(lr_mapping)
         if rest_left is None:
             raise ValueError(
                 "Cannot infer lateral axis from L/R mapping: averaged "
@@ -1207,6 +1205,10 @@ def mirror(
             f"but its L/R partner {right_name!r} has "
             f"{num_right}."
         )
+
+    # After the checks above, before the first write: a refused edit
+    # raises its own error, not the warning of a world-up guess.
+    target = bvh._edit_target(inplace)
 
     # --- Steps 1, 4, 5: Mirror arrays via NumPy-level API ---
     rot_ch = [j.rot_channels for j in joints]

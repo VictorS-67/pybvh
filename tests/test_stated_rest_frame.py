@@ -940,6 +940,34 @@ def test_an_in_place_edit_keeps_a_guess_not_made_yet(make, edit, world_up):
     assert clip.world_up == world_up
 
 
+def _test3_guess_pending():
+    """bvh_test3 with its world-up override cleared: its guess, not made
+    yet, warns that the rest pose and the first frame disagree."""
+    clip = read_bvh_file(BVH_DIR / "bvh_test3.bvh", world_up="+z")
+    clip.world_up = "auto"
+    return clip
+
+
+# An in-place edit refused by its own check, and the start of its message.
+REFUSED_IN_PLACE = {
+    "mirror": (
+        lambda c: transforms.mirror(c, lr_mapping={"Nope": "Nada"}, inplace=True),
+        "lr_mapping references unknown joint names",
+    ),
+}
+
+
+@pytest.mark.parametrize(("edit", "match"), REFUSED_IN_PLACE.values(), ids=REFUSED_IN_PLACE)
+def test_an_in_place_edit_refuses_before_it_guesses(edit, match):
+    # The guess an in-place edit makes first comes after its checks: a
+    # refused edit raises its own error, not the guess's warning.
+    clip = _test3_guess_pending()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ValueError, match=match):
+            edit(clip)
+
+
 def test_writing_a_file_loses_both_stated_axes(tmp_path):
     # The BVH format has no field for them: the clip read back gives
     # pybvh's reading of the hand, rest up +x and the default +y.

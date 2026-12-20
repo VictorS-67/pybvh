@@ -42,6 +42,9 @@ _Avoid_: rotation order
 **Hierarchy**:
 The tree of nodes with their names and offsets, as the HIERARCHY section declares it. `matches_hierarchy` compares exactly that.
 
+**Subtree**:
+A joint and every node below it. In the file's depth-first order its nodes stand together, the joint first. `extract_subtree` cuts one out as a clip whose root is that joint.
+
 **Topology**:
 A hierarchy together with its channel layout: whether the root is static, which joints translate and each joint's Euler order. Two clips with the same topology share the same joint-angle and joint-translation columns; `matches_topology` compares it, and `a + b`, `a += b` and `a[i:j] = b` require it.
 

@@ -44,6 +44,7 @@ from pybvh.tools import get_main_direction
 from pybvh.transforms import reorient_rest_forward, reorient_rest_up, reorient_world_up
 
 sys.path.insert(0, str(Path(__file__).parent))  # for synthetic_bvh
+from default_rest_forward_clips import NO_PAIR_CLIPS
 from synthetic_bvh import (
     make_bare_substring_lr_bvh,
     make_dot_lr_bvh,
@@ -6175,26 +6176,6 @@ class TestHarmonizeReport:
         assert "rest_up" not in report.applied_stages[0]
 
 
-def _example_without_lr_mapping():
-    clip = read_bvh_file(BVH_DATA_DIR / "bvh_test1.bvh")
-    clip.lr_mapping = None
-    return clip
-
-
-# Clips whose rest forward is the default for want of an L/R pair (#234),
-# each with its default and an axis that is not, both perpendicular to its
-# rest up: no_lr_pairs.bvh has rest up +y and the default +z, bvh_test1.bvh
-# with no mapping rest up +z and the default +x.
-HARMONIZE_NO_PAIR_CLIPS = {
-    "no_lr_pairs": (
-        lambda: read_bvh_file(BVH_DATA_DIR / "synthetic" / "no_lr_pairs.bvh"),
-        "+z",
-        "-z",
-    ),
-    "bvh_test1, lr_mapping=None": (_example_without_lr_mapping, "+x", "-x"),
-}
-
-
 class TestHarmonizeRefusesADefaultRestForward:
     """The rest-forward stage raises as reorient_rest_forward raises on a
     clip whose rest forward is the default (#234)."""
@@ -6203,8 +6184,8 @@ class TestHarmonizeRefusesADefaultRestForward:
     @pytest.mark.parametrize("target", ["default", "other"])
     @pytest.mark.parametrize(
         ("make", "default", "other"),
-        HARMONIZE_NO_PAIR_CLIPS.values(),
-        ids=HARMONIZE_NO_PAIR_CLIPS,
+        NO_PAIR_CLIPS.values(),
+        ids=NO_PAIR_CLIPS,
     )
     def test_a_default_rest_forward_raises(self, make, default, other, target, on_incompatible):
         from pybvh.batch import harmonize
@@ -6221,8 +6202,8 @@ class TestHarmonizeRefusesADefaultRestForward:
 
     @pytest.mark.parametrize(
         ("make", "default", "other"),
-        HARMONIZE_NO_PAIR_CLIPS.values(),
-        ids=HARMONIZE_NO_PAIR_CLIPS,
+        NO_PAIR_CLIPS.values(),
+        ids=NO_PAIR_CLIPS,
     )
     def test_without_target_rest_forward_the_clip_passes(self, make, default, other):
         from pybvh.batch import harmonize

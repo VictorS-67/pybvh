@@ -285,8 +285,8 @@ def harmonize(
        offsets and compensates joint rotations so FK positions are
        unchanged; the world frame is untouched.
     6. **Rest-forward reorientation** to ``target_rest_forward`` (if
-       provided and ``bvh.rest_forward != target_rest_forward``, or
-       ``rest_forward`` is the default, which the operation refuses).
+       provided and ``bvh.rest_forward != target_rest_forward``). A clip
+       whose ``rest_forward`` is the default raises (see Raises).
        Rotates rest-pose offsets around the vertical axis so the
        skeleton's rest-pose facing matches.
     7. **Euler-order re-expression** to ``target_euler_order`` (if
@@ -336,9 +336,7 @@ def harmonize(
         Signed-axis string. Clips whose ``rest_forward`` differs are
         rotated via ``reorient_rest_forward`` so the rest pose faces a
         consistent direction across the dataset. A clip whose
-        ``rest_forward`` is the default
-        (``orientation_report.rest_forward_source`` is ``"default"``)
-        raises, whatever the target is, the default axis included.
+        ``rest_forward`` is the default raises (see Raises).
     target_euler_order : str or None
         Three-character order like ``'XYZ'`` / ``'ZYX'``. When set,
         clips with any joint whose Euler order differs are re-expressed
@@ -381,9 +379,11 @@ def harmonize(
         (unset). A stage raises as its operation raises, for instance
         the rest-up stage on a static root with a child that declares
         no position channels, or the rest-forward stage on a clip whose
-        ``rest_forward`` is the default, whatever ``target_rest_forward``
-        is: :func:`~pybvh.transforms.reorient_rest_forward` refuses to
-        turn it. ``on_incompatible`` does not apply to these errors: it
+        ``rest_forward`` is the default
+        (``orientation_report.rest_forward_source`` is ``"default"``),
+        whatever ``target_rest_forward`` is, the default axis included:
+        :func:`~pybvh.transforms.reorient_rest_forward` refuses to turn
+        it. ``on_incompatible`` does not apply to these errors: it
         concerns the topology against ``reference``.
     """
     if on_incompatible not in ("drop", "raise"):
@@ -434,15 +434,11 @@ def harmonize(
             b = b.reorient_rest_up(target_rest_up)
             stages["rest_up"] = f"{old_rest_up}→{target_rest_up}"
         if target_rest_forward is not None:
-            # Read from the report, not rest_forward, so a default is not
-            # compared with the target (with its warning) but refused by
-            # the operation, the default axis included.
-            orientation = b._body_orientation()
-            old_rest_forward = orientation.rest_forward
-            if (
-                orientation.rest_forward_source == "default"
-                or old_rest_forward != target_rest_forward
-            ):
+            # rest_forward is read only with L/R geometry, where it does not
+            # warn; without it, reorient_rest_forward refuses the clip, the
+            # default axis included.
+            old_rest_forward = b.rest_forward if b.has_lr_geometry else None
+            if old_rest_forward != target_rest_forward:
                 b = b.reorient_rest_forward(target_rest_forward)
                 stages["rest_forward"] = f"{old_rest_forward}→{target_rest_forward}"
         if target_euler_order is not None:

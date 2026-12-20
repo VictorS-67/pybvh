@@ -13,6 +13,7 @@ import numpy.testing as npt
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
+from default_rest_forward_clips import NO_PAIR_CLIPS, example_without_lr_mapping
 from synthetic_bvh import (
     make_disagreement_bvh,
     make_neg_z_up_bvh,
@@ -857,25 +858,6 @@ class TestReorientRestForward:
         npt.assert_allclose(coords_before, coords_after, atol=1e-10)
 
 
-def _without_lr_mapping(path: str) -> Bvh:
-    clip = read_bvh_file(path)
-    clip.lr_mapping = None
-    return clip
-
-
-# Clips whose rest forward is the default for want of an L/R pair (#234),
-# each with its default and an axis that is not, both perpendicular to its
-# rest up: no_lr_pairs.bvh has rest up +y and the default +z, bvh_test1.bvh
-# with no mapping rest up +z and the default +x.
-NO_PAIR_CLIPS = {
-    "no_lr_pairs": (
-        lambda: read_bvh_file(str(BVH_DIR / "synthetic" / "no_lr_pairs.bvh")),
-        "+z",
-        "-z",
-    ),
-    "bvh_test1, lr_mapping=None": (lambda: _without_lr_mapping(EXAMPLE), "+x", "-x"),
-}
-
 REST_FORWARD_CALLS = {
     "function": lambda clip, target: transforms.reorient_rest_forward(clip, target),
     "function, in place": lambda clip, target: transforms.reorient_rest_forward(
@@ -886,9 +868,10 @@ REST_FORWARD_CALLS = {
 }
 
 
-def _clip_with_a_pair_along_rest_up() -> Bvh:
+def _clip_with_a_pair_along_rest_up(right_arm_offset=(0, -5, 0)) -> Bvh:
     """A clip whose one L/R pair is in the body, its left above its right:
-    the spread lies along rest up, which the head gives as +y."""
+    the spread lies along rest up, which the head gives as +y. With
+    ``right_arm_offset=(0, 5, 0)`` the two arms coincide: no spread."""
     table = [
         {
             "name": "Hips",
@@ -902,7 +885,7 @@ def _clip_with_a_pair_along_rest_up() -> Bvh:
         {"parent": 2, "offset": [0, 5, 0]},
         {"name": "LeftArm", "parent": 1, "offset": [0, 5, 0], "rot_channels": "ZYX"},
         {"parent": 4, "offset": [1, 0, 0]},
-        {"name": "RightArm", "parent": 1, "offset": [0, -5, 0], "rot_channels": "ZYX"},
+        {"name": "RightArm", "parent": 1, "offset": list(right_arm_offset), "rot_channels": "ZYX"},
         {"parent": 6, "offset": [1, 0, 0]},
     ]
     return Bvh(
@@ -931,10 +914,13 @@ class TestReorientRestForwardRefusesADefault:
 
     @pytest.mark.parametrize("call", REST_FORWARD_CALLS.values(), ids=REST_FORWARD_CALLS)
     @pytest.mark.parametrize("target", ["+z", "+x"])
-    def test_a_pair_along_rest_up_refuses_with_its_own_cause(self, target, call):
+    @pytest.mark.parametrize(
+        "right_arm_offset", [(0, -5, 0), (0, 5, 0)], ids=["along rest up", "coincide"]
+    )
+    def test_a_pair_along_rest_up_refuses_with_its_own_cause(self, right_arm_offset, target, call):
         # +z is the default for rest up +y, +x is not.
-        clip = _clip_with_a_pair_along_rest_up()
-        with pytest.raises(ValueError, match="spread lies along rest up '\\+y'") as raised:
+        clip = _clip_with_a_pair_along_rest_up(right_arm_offset)
+        with pytest.raises(ValueError, match="along rest up '\\+y' is removed") as raised:
             call(clip, target)
         assert "Check `bvh.rest_up` (`reorient_rest_up` turns it)" in str(raised.value)
         assert "lr_mapping" in str(raised.value)
@@ -942,7 +928,7 @@ class TestReorientRestForwardRefusesADefault:
 
     def test_the_messages(self):
         with pytest.raises(ValueError) as no_pair:
-            _without_lr_mapping(EXAMPLE).reorient_rest_forward("-x")
+            example_without_lr_mapping().reorient_rest_forward("-x")
         assert str(no_pair.value) == (
             "reorient_rest_forward cannot turn this clip: pybvh reads the direction the "
             "rest pose faces from a left/right pair of joints in the body, and finds "
@@ -957,12 +943,22 @@ class TestReorientRestForwardRefusesADefault:
             _clip_with_a_pair_along_rest_up().reorient_rest_forward("+x")
         assert str(along_up.value) == (
             "reorient_rest_forward cannot turn this clip: the left/right pairs of its "
-            "body give no left, as their left-minus-right spread lies along rest up "
-            "'+y', so its rest forward '+z' is only the arbitrary-but-stable axis for "
+            "body give no left once the part of their left-minus-right spread along "
+            "rest up '+y' is removed (it lies along rest up, or cancels), so its rest "
+            "forward '+z' is only the arbitrary-but-stable axis for "
             "rest up '+y', and a turn from it would depend on that choice. Check "
             "`bvh.rest_up` (`reorient_rest_up` turns it), or name other pairs with "
             "`bvh.lr_mapping`."
         )
+
+    @pytest.mark.parametrize(
+        ("make", "default", "other"), NO_PAIR_CLIPS.values(), ids=NO_PAIR_CLIPS
+    )
+    def test_a_target_parallel_to_rest_up_gets_the_older_error_first(self, make, default, other):
+        clip = make()
+        with pytest.raises(ValueError, match="cannot be parallel to rest_up") as raised:
+            clip.reorient_rest_forward(clip.rest_up)
+        assert "finds none" not in str(raised.value)
 
     @pytest.mark.parametrize(
         ("make", "default", "other"), NO_PAIR_CLIPS.values(), ids=NO_PAIR_CLIPS
@@ -988,7 +984,7 @@ class TestReorientRestForwardRefusesADefault:
     def test_naming_one_pair_lets_the_clip_turn(self):
         # bvh_test1.bvh with one pair named one way faces +y, read from
         # its L/R geometry.
-        clip = _without_lr_mapping(EXAMPLE)
+        clip = example_without_lr_mapping()
         clip.lr_mapping = {"LeftArm": "RightArm"}
         assert clip.orientation_report.rest_forward_source == "lr_geometry"
         turned = clip.reorient_rest_forward("-y")

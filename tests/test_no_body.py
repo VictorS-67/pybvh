@@ -21,7 +21,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 
-from pybvh import Bvh, bvhplot, nodes_from_table, read_bvh_file
+from pybvh import Bvh, bvhplot, harmonize, nodes_from_table, read_bvh_file
 from pybvh._orientation import _up_marker_index
 from pybvh.analysis import (
     cadence,
@@ -120,6 +120,7 @@ BODY_LEVEL = {
     ),
     "reorient_rest_up": lambda b: b.reorient_rest_up("+z"),
     "reorient_rest_forward": lambda b: b.reorient_rest_forward("+x"),
+    "harmonize(target_rest_forward='+x')": lambda b: harmonize([b], target_rest_forward="+x"),
 }
 
 

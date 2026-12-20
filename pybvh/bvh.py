@@ -2402,9 +2402,16 @@ class Bvh:
         clip this one was derived from, stay.
 
         A stated rest up is one of your settings, as a set
-        :attr:`world_up` is (ADR 0003). The BVH format has no field for
-        it, so writing a file loses it: state it again after reading the
-        file back.
+        :attr:`world_up` is (ADR 0003). Every clip derived from this one
+        keeps it (a copy, a slice, ``a + b`` from ``a``, :meth:`resample`,
+        :meth:`scale`, a pickle, :meth:`extract_joints`,
+        ``copy(nodes=)``). An edit that turns or reflects the rest pose
+        (:meth:`reorient_world_up`, :meth:`mirror`,
+        :meth:`reorient_rest_up`, :meth:`reorient_rest_forward`) maps it
+        with the offsets, and it stays stated. :meth:`retarget` gives its
+        result the stated axes of ``new_skeleton``, or none. The BVH
+        format has no field for it, so writing a file loses it: state it
+        again after reading the file back.
 
         Returns
         -------
@@ -2496,9 +2503,16 @@ class Bvh:
         :meth:`mirror` and the per-frame facing read them too.
 
         A stated rest forward is one of your settings, as a set
-        :attr:`world_up` is (ADR 0003). The BVH format has no field for
-        it, so writing a file loses it: state it again after reading the
-        file back.
+        :attr:`world_up` is (ADR 0003). Every clip derived from this one
+        keeps it (a copy, a slice, ``a + b`` from ``a``, :meth:`resample`,
+        :meth:`scale`, a pickle, :meth:`extract_joints`,
+        ``copy(nodes=)``). An edit that turns or reflects the rest pose
+        (:meth:`reorient_world_up`, :meth:`mirror`,
+        :meth:`reorient_rest_up`, :meth:`reorient_rest_forward`) maps it
+        with the offsets, and it stays stated. :meth:`retarget` gives its
+        result the stated axes of ``new_skeleton``, or none. The BVH
+        format has no field for it, so writing a file loses it: state it
+        again after reading the file back.
 
         Returns
         -------

@@ -842,3 +842,13 @@ class TestRetargetTakesTheStatedAxesOfNewSkeleton:
         report = self._retargeted(call, clip, hand()).orientation_report
         assert (report.world_up, report.world_up_source) == ("+z", "rest_up")
         assert report.rest_up == "+x"
+
+
+def test_writing_a_file_loses_both_stated_axes(tmp_path):
+    # The BVH format has no field for them: the clip read back gives
+    # pybvh's reading of the hand, rest up +x and the default +y.
+    path = tmp_path / "hand.bvh"
+    _stated_hand().write(path)
+    report = read_bvh_file(path).orientation_report
+    assert (report.rest_up, report.rest_up_source) == ("+x", "largest_spread")
+    assert (report.rest_forward, report.rest_forward_source) == ("+y", "default")

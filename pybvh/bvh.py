@@ -3946,8 +3946,8 @@ class Bvh:
         Parameters
         ----------
         scale : float
-            Uniform scale factor. Only scalars are accepted: per-axis
-            world factors applied to parent-local offsets are not
+            Uniform scale factor, positive. Only scalars are accepted:
+            per-axis world factors applied to parent-local offsets are not
             geometrically meaningful once joints rotate during animation.
         inplace : bool, optional
             If True, modify self and return None.
@@ -3958,6 +3958,18 @@ class Bvh:
         Returns
         -------
         None or Bvh
+
+        Raises
+        ------
+        TypeError
+            If ``scale`` is not a scalar.
+        ValueError
+            If ``scale`` is negative or 0 (``-0.0`` included), before any
+            change to the clip. A negative factor would reflect the clip
+            through the origin, upside down and back to front, with its left
+            joints still labelled left: to reflect the clip, call
+            :meth:`mirror`; to resize it, pass a positive factor. A factor
+            of 0 would collapse every bone to length 0.
         """
         if isinstance(scale, bool) or not isinstance(scale, (int, float, np.integer, np.floating)):
             raise TypeError(

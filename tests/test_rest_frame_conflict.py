@@ -23,6 +23,7 @@ from pathlib import Path
 
 import pytest
 from default_rest_forward_clips import hand
+from synthetic_bvh import make_nameless_lr_bvh
 
 from pybvh import harmonize, read_bvh_file, transforms
 from pybvh.analysis import facing_frame, root_trajectory
@@ -239,6 +240,35 @@ class TestTheSettersStayOrderFree:
         clip.rest_forward = "+x"
         assert clip.orientation_report.rest_frame_conflict is None
         assert clip.rest_forward == "+x"
+
+
+class TestMirrorWithGivenPairs:
+    """mirror(lr_mapping=) with its automatic axis reflects across the plane
+    of the pairs it is given, so it refuses a stated forward they contradict,
+    on a clip whose own pairs contradict nothing. The nameless rig has no
+    pairs of its own; J2 / J3 give rest left '-x', so against rest up '+y'
+    it faces '-z', and a stated '+x' differs by axis."""
+
+    @staticmethod
+    def _nameless(rest_forward):
+        clip = make_nameless_lr_bvh()
+        clip.rest_up = "+y"
+        clip.rest_forward = rest_forward
+        return clip
+
+    def test_it_raises_the_conflict(self):
+        clip = self._nameless("+x")
+        assert clip.orientation_report.rest_frame_conflict is None
+        with pytest.raises(ValueError, match="you stated") as raised:
+            clip.mirror(lr_mapping={"J2": "J3"})
+        _check_message(str(raised.value), "'+x'", "rest left '-x'", PAIRS_FIXES)
+
+    def test_pairs_that_agree_answer(self):
+        mirrored = self._nameless("-z").mirror(lr_mapping={"J2": "J3"})
+        assert (mirrored.rest_up, mirrored.rest_forward) == ("+y", "-z")
+
+    def test_a_given_axis_answers(self):
+        self._nameless("+x").mirror(lr_mapping={"J2": "J3"}, lateral="x")
 
 
 # Every clip of the repo's corpus with a body, nothing stated.

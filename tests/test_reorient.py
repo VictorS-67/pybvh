@@ -13,7 +13,12 @@ import numpy.testing as npt
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from default_rest_forward_clips import NO_PAIR_CLIPS, example_without_lr_mapping
+from default_rest_forward_clips import (
+    NO_PAIR_CLIPS,
+    PAIR_ALONG_REST_UP_CLIPS,
+    clip_with_a_pair_along_rest_up,
+    example_without_lr_mapping,
+)
 from synthetic_bvh import (
     make_disagreement_bvh,
     make_neg_z_up_bvh,
@@ -867,33 +872,15 @@ REST_FORWARD_CALLS = {
     "method, in place": lambda clip, target: clip.reorient_rest_forward(target, inplace=True),
 }
 
-
-def _clip_with_a_pair_along_rest_up(right_arm_offset=(0, -5, 0)) -> Bvh:
-    """A clip whose one L/R pair is in the body, its left above its right:
-    the spread lies along rest up, which the head gives as +y. With
-    ``right_arm_offset=(0, 5, 0)`` the two arms coincide: no spread."""
-    table = [
-        {
-            "name": "Hips",
-            "parent": None,
-            "offset": [0, 0, 0],
-            "pos_channels": "XYZ",
-            "rot_channels": "ZYX",
-        },
-        {"name": "Spine", "parent": 0, "offset": [0, 10, 0], "rot_channels": "ZYX"},
-        {"name": "Head", "parent": 1, "offset": [0, 10, 0], "rot_channels": "ZYX"},
-        {"parent": 2, "offset": [0, 5, 0]},
-        {"name": "LeftArm", "parent": 1, "offset": [0, 5, 0], "rot_channels": "ZYX"},
-        {"parent": 4, "offset": [1, 0, 0]},
-        {"name": "RightArm", "parent": 1, "offset": list(right_arm_offset), "rot_channels": "ZYX"},
-        {"parent": 6, "offset": [1, 0, 0]},
-    ]
-    return Bvh(
-        nodes=nodes_from_table(table),
-        root_pos=np.zeros((2, 3)),
-        joint_angles=np.zeros((2, 5, 3)),
-        world_up="+y",
-    )
+# The clips of both causes, each with an axis that is not its default and
+# the words of its cause's message.
+REFUSED_CLIPS = {
+    **{name: (make, other, "finds none") for name, (make, _, other) in NO_PAIR_CLIPS.items()},
+    **{
+        name: (make, other, "is removed")
+        for name, (make, _, other) in PAIR_ALONG_REST_UP_CLIPS.items()
+    },
+}
 
 
 class TestReorientRestForwardRefusesADefault:
@@ -930,7 +917,7 @@ class TestReorientRestForwardRefusesADefault:
     )
     def test_a_pair_along_rest_up_refuses_with_its_own_cause(self, right_arm_offset, target, call):
         # +z is the default for rest up +y, +x is not.
-        clip = _clip_with_a_pair_along_rest_up(right_arm_offset)
+        clip = clip_with_a_pair_along_rest_up(right_arm_offset)
         with pytest.raises(ValueError, match="along rest up '\\+y' is removed") as raised:
             call(clip, target)
         assert "Check `bvh.rest_up` (`reorient_rest_up` turns it)" in str(raised.value)
@@ -951,7 +938,7 @@ class TestReorientRestForwardRefusesADefault:
             "(https://github.com/VictorS-67/pybvh/issues/237)."
         )
         with pytest.raises(ValueError) as along_up:
-            _clip_with_a_pair_along_rest_up().reorient_rest_forward("+x")
+            clip_with_a_pair_along_rest_up().reorient_rest_forward("+x")
         assert str(along_up.value) == (
             "reorient_rest_forward cannot turn this clip: the left/right pairs of its "
             "body give no left once the part of their left-minus-right spread along "
@@ -971,25 +958,21 @@ class TestReorientRestForwardRefusesADefault:
             clip.reorient_rest_forward(clip.rest_up)
         assert "finds none" not in str(raised.value)
 
-    @pytest.mark.parametrize(
-        ("make", "default", "other"), NO_PAIR_CLIPS.values(), ids=NO_PAIR_CLIPS
-    )
-    def test_a_refused_clip_is_left_as_it_was(self, make, default, other):
+    @pytest.mark.parametrize(("make", "other", "cause"), REFUSED_CLIPS.values(), ids=REFUSED_CLIPS)
+    def test_a_refused_clip_is_left_as_it_was(self, make, other, cause):
         clip = make()
         before, report = clip.copy(), clip.orientation_report
-        with pytest.raises(ValueError, match="finds none"):
+        with pytest.raises(ValueError, match=cause):
             clip.reorient_rest_forward(other, inplace=True)
         assert clip == before
         assert clip.orientation_report == report
 
-    @pytest.mark.parametrize(
-        ("make", "default", "other"), NO_PAIR_CLIPS.values(), ids=NO_PAIR_CLIPS
-    )
-    def test_the_refusal_comes_without_the_default_warning(self, make, default, other):
+    @pytest.mark.parametrize(("make", "other", "cause"), REFUSED_CLIPS.values(), ids=REFUSED_CLIPS)
+    def test_the_refusal_comes_without_the_default_warning(self, make, other, cause):
         clip = make()
         with warnings.catch_warnings():
             warnings.simplefilter("error")
-            with pytest.raises(ValueError, match="finds none"):
+            with pytest.raises(ValueError, match=cause):
                 clip.reorient_rest_forward(other)
 
     def test_naming_one_pair_lets_the_clip_turn(self):

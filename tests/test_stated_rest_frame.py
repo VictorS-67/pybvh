@@ -631,3 +631,60 @@ class TestHeadingAndFacingOnAStatedForward:
         assert facing.valid.all()
         assert forward == ["+x", "+y", "+x"]
         assert left == ["+y", "-x", "+y"]
+
+
+WORLD_UP_CALLS = {
+    "function": lambda clip, target: transforms.reorient_world_up(clip, target),
+    "function, in place": lambda clip, target: transforms.reorient_world_up(
+        clip, target, inplace=True
+    ),
+    "method": lambda clip, target: clip.reorient_world_up(target),
+    "method, in place": lambda clip, target: clip.reorient_world_up(target, inplace=True),
+}
+
+
+class TestReorientWorldUpCarriesTheStatedAxes:
+    """reorient_world_up turns the offsets with the world, so both stated
+    axes turn with them and stay stated (#237)."""
+
+    # The stated hand's world up is +z, guessed from its stated rest up.
+    # Turning it to +x is the quarter turn about +y, which sends +z to +x and
+    # +x to -z, so Index1's offset (4, 0, 1.5) becomes (1.5, 0, -4).
+
+    @pytest.mark.parametrize("call", WORLD_UP_CALLS.values(), ids=WORLD_UP_CALLS)
+    def test_both_turn_and_stay_stated(self, call):
+        clip = _stated_hand()
+        assert clip.world_up == "+z"
+        turned = _turned(call, clip, "+x")
+        np.testing.assert_allclose(turned.nodes[1].offset, [1.5, 0, -4], atol=1e-12)
+        report = turned.orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+x", "set")
+        assert (report.rest_forward, report.rest_forward_source) == ("-z", "set")
+
+    @pytest.mark.parametrize("call", WORLD_UP_CALLS.values(), ids=WORLD_UP_CALLS)
+    def test_a_stated_forward_alone_turns(self, call):
+        # Turning world up +x to +z is the quarter turn about -y, which sends
+        # +x to +z and +z to -x: the hand's rest up, read again from the
+        # turned offsets, is +z, and the stated forward +z becomes -x.
+        clip = hand()
+        clip.rest_forward = "+z"
+        assert clip.world_up == "+x"  # guessed from the rest up it reads
+        turned = _turned(call, clip, "+z")
+        report = turned.orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+z", "largest_spread")
+        assert (report.rest_forward, report.rest_forward_source) == ("-x", "set")
+
+    def test_the_source_keeps_its_stated_axes(self):
+        clip = _stated_hand()
+        clip.reorient_world_up("+x")
+        assert (clip.rest_up, clip.rest_forward) == ("+z", "+x")
+
+    def test_a_refused_edit_in_place_leaves_them_as_they_were(self):
+        # The setters permit root_pos and joint_angles to disagree on frame
+        # count between two assignments; an edit in place refuses such a clip.
+        clip = _stated_hand()
+        clip.joint_angles = clip.joint_angles[:-1]
+        with pytest.raises(ValueError, match="disagree on frame count"):
+            clip.reorient_world_up("+x", inplace=True)
+        clip.root_pos = clip.root_pos[:-1]
+        assert (clip.rest_up, clip.rest_forward) == ("+z", "+x")

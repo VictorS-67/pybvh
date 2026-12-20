@@ -1370,7 +1370,10 @@ def reorient_world_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | Non
         The reoriented copy, or None when ``inplace=True``. Its
         ``world_up`` is *new_up*, set as an override. The guessed axis
         turns with the frames, so assigning ``'auto'`` afterwards gives
-        the axis the rotated frames show.
+        the axis the rotated frames show. A stated
+        :attr:`~pybvh.bvh.Bvh.rest_up` and
+        :attr:`~pybvh.bvh.Bvh.rest_forward` turn with the offsets and stay
+        stated, so they stay true of the rotated rest pose.
     """
     old_up = _validate_axis_string(bvh.world_up)
     new_up = _validate_axis_string(new_up)
@@ -1405,8 +1408,10 @@ def reorient_world_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | Non
     )
     target._set_motion(joint_angles=angles_copy)
 
-    # 4. Update metadata: world up turns with the frames, last, so that an
-    #    edit refused above leaves it as it was.
+    # 4. Update metadata: world up and the stated rest frame turn with the
+    #    frames and the offsets, last, so that an edit refused above leaves
+    #    them as they were.
+    target._carry_rest_frame(R)
     target._carry_world_up(R)
     target.world_up = new_up
 

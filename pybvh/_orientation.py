@@ -103,7 +103,7 @@ _UP_BODY_PARTS = ("head", "neck", "chest", "spine")
 _FOOT_NAMES = ("leg", "foot", "toe", "toes")
 
 # What each orientation fact was read from, as OrientationReport names it.
-_RestUpSource = Literal["named_joint", "leg_pair", "largest_spread"]
+_RestUpSource = Literal["set", "named_joint", "leg_pair", "largest_spread"]
 _RestForwardSource = Literal["set", "lr_geometry", "default"]
 _WorldUpGuessSource = Literal["first_frame", "rest_up", "default"]
 _WorldUpSource = Literal["set", _WorldUpGuessSource]
@@ -172,6 +172,11 @@ class _RestSkeleton(NamedTuple):
     static_root : bool
         Whether the root declares no channels (``CHANNELS 0``): each of its
         children then heads a tree of its own for the body anchor.
+    stated_rest_up : str or None
+        The rest up the user stated, a signed axis string, or ``None`` to
+        read it from the rest pose. Carried here so that every reader of
+        rest up (rest left, the world-up guess that falls back to it, the
+        report) reads the stated axis (:func:`_infer_rest_up`).
     """
 
     node_names: Sequence[str]
@@ -180,6 +185,7 @@ class _RestSkeleton(NamedTuple):
     is_end_site: npt.NDArray[np.bool_]
     lr_pairs: npt.NDArray[np.intp]
     static_root: bool = False
+    stated_rest_up: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -484,7 +490,7 @@ _MIN_REST_SPREAD = 1e-6
 class _RestUp(NamedTuple):
     """The skeleton's own up and what it was read from.
 
-    ``source`` is ``"named_joint"`` (the up marker,
+    ``source`` is ``"set"`` (stated by the user, not read), ``"named_joint"`` (the up marker,
     :func:`_up_marker_index`), ``"leg_pair"`` (no marker: opposite the
     legs, :func:`_up_from_leg_pair`) or ``"largest_spread"`` (neither:
     the axis along which the body spreads most in the rest pose).
@@ -551,7 +557,8 @@ def _up_from_leg_pair(skeleton: _RestSkeleton, anchor: int) -> str | None:
 def _infer_rest_up(skeleton: _RestSkeleton, anchor: int) -> _RestUp | None:
     """The skeleton's own up, read from the rest pose alone, with its source.
 
-    The main axis from the body anchor to the node
+    The rest up the user stated (``skeleton.stated_rest_up``) wins: the
+    rest pose is not read for it. Otherwise the main axis from the body anchor to the node
     :func:`_up_marker_index` finds; without one, the axis opposite the
     legs, the L/R pair that meets at the anchor
     (:func:`_up_from_leg_pair`); without such a pair, the axis along
@@ -575,6 +582,8 @@ def _infer_rest_up(skeleton: _RestSkeleton, anchor: int) -> _RestUp | None:
         when the rest pose carries no direction (a single node, or every
         node at one point).
     """
+    if skeleton.stated_rest_up is not None:
+        return _RestUp(skeleton.stated_rest_up, "set")
     local = skeleton.rest_positions - skeleton.rest_positions[anchor]
     marker = _up_marker_index(skeleton, anchor)
     if marker is not None:
@@ -1456,7 +1465,10 @@ class OrientationReport:
         The skeleton's own up, a signed axis string, ``None`` when the
         rest pose carries no direction (a single node, or every node at
         one point).
-    rest_up_source : {"named_joint", "leg_pair", "largest_spread"} or None
+    rest_up_source : {"set", "named_joint", "leg_pair", "largest_spread"} or None
+        ``"set"``: stated by the user, assigned to
+        :attr:`Bvh.rest_up <pybvh.bvh.Bvh.rest_up>` or passed as
+        ``rest_up=`` at load; the rest pose is not read for it.
         ``"named_joint"``: the main axis from the body anchor to the
         first joint of the body whose name holds ``head`` as a word, else ``neck``,
         ``chest`` or ``spine`` (``Head``, ``mixamorig:Head``, ``Bip01

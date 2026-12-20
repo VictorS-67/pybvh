@@ -2,7 +2,7 @@
 
 A :class:`~pybvh.bvh.Bvh` computes some values from its inputs (its
 skeleton, its motion, its world-up override, its L/R mapping setting, its
-body anchor setting and its stated rest forward)
+body anchor setting and its stated rest up and rest forward)
 and keeps them until an input changes. This module holds those values and knows when each one is
 stale; ``Bvh`` keeps the code that computes them, fills an empty value on
 read, and reports every change of an input to its :class:`DerivedState`.
@@ -32,6 +32,7 @@ class _Change(Enum):
     WORLD_UP_OVERRIDE = auto()
     LR_MAPPING_SETTING = auto()
     BODY_ANCHOR_SETTING = auto()
+    REST_UP_SETTING = auto()
     REST_FORWARD_SETTING = auto()
 
 
@@ -48,7 +49,12 @@ _CLEARED_BY: Final[dict[str, frozenset[_Change]]] = {
     "node_positions": _SKELETON_OR_MOTION,
     # Measured along world up, so cleared when the axis set or guessed may change.
     "floor_height": _SKELETON_OR_MOTION
-    | {_Change.WORLD_UP_OVERRIDE, _Change.LR_MAPPING_SETTING, _Change.BODY_ANCHOR_SETTING},
+    | {
+        _Change.WORLD_UP_OVERRIDE,
+        _Change.LR_MAPPING_SETTING,
+        _Change.BODY_ANCHOR_SETTING,
+        _Change.REST_UP_SETTING,
+    },
     # The guessed world up, inferred here or inherited from the clip this
     # one was derived from, outlives pybvh's own edits: an edit that moves
     # the scene as a whole (reorient_world_up, mirror) carries the guess
@@ -63,9 +69,16 @@ _CLEARED_BY: Final[dict[str, frozenset[_Change]]] = {
     # through a skeleton change: copy(nodes=), extract_joints and
     # unpickling set the mapping on a clip that has just inherited it.
     # Setting the body anchor starts it again for the same reason: the
-    # guess is read from the anchor.
+    # guess is read from the anchor. Stating rest up, or returning it to
+    # pybvh's reading, starts it again too: a guess that falls back to rest
+    # up reads the stated axis.
     "inferred_world_up": frozenset(
-        {_Change.USER_REPLACED_MOTION, _Change.LR_MAPPING_SETTING, _Change.BODY_ANCHOR_SETTING}
+        {
+            _Change.USER_REPLACED_MOTION,
+            _Change.LR_MAPPING_SETTING,
+            _Change.BODY_ANCHOR_SETTING,
+            _Change.REST_UP_SETTING,
+        }
     ),
     "inherited_world_up": frozenset({_Change.USER_REPLACED_MOTION}),
     # The guess inferred here that Bvh.world_up has warned about (it warns
@@ -76,7 +89,8 @@ _CLEARED_BY: Final[dict[str, frozenset[_Change]]] = {
     "world_up_guess_announced": frozenset({_Change.USER_REPLACED_MOTION}),
     # Read from the rest pose, the L/R mapping in effect, world up, set
     # or guessed (ADR 0004), the body anchor, set or found, and the stated
-    # rest forward; pybvh's own motion writes change none of them.
+    # rest up and rest forward; pybvh's own motion writes change none of
+    # them.
     "orientation_report": frozenset(
         {
             _Change.SKELETON,
@@ -84,6 +98,7 @@ _CLEARED_BY: Final[dict[str, frozenset[_Change]]] = {
             _Change.WORLD_UP_OVERRIDE,
             _Change.LR_MAPPING_SETTING,
             _Change.BODY_ANCHOR_SETTING,
+            _Change.REST_UP_SETTING,
             _Change.REST_FORWARD_SETTING,
         }
     ),
@@ -206,6 +221,11 @@ class DerivedState:
         """The user set the body anchor or returned it to the rule
         (``Bvh.body_anchor``)."""
         self._clear(_Change.BODY_ANCHOR_SETTING)
+
+    def rest_up_changed(self) -> None:
+        """The user stated rest up or returned it to pybvh's reading
+        (``Bvh.rest_up``)."""
+        self._clear(_Change.REST_UP_SETTING)
 
     def rest_forward_changed(self) -> None:
         """The user stated the rest forward or returned it to pybvh's

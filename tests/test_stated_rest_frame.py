@@ -1,7 +1,9 @@
-"""The rest frame the user states: ``Bvh.rest_forward`` set (#237).
+"""The rest frame the user states: ``Bvh.rest_up`` and ``Bvh.rest_forward``
+set (#237).
 
-A stated rest forward is one of the user's settings (ADR 0003), given on the
-clip or at load; ``orientation_report.rest_forward_source`` says ``"set"``.
+A stated rest up or rest forward is one of the user's settings (ADR 0003),
+given on the clip or at load; ``orientation_report.rest_up_source`` or
+``rest_forward_source`` says ``"set"``.
 On a skeleton with no left and right joints, such as a hand alone, it is
 what lets ``reorient_rest_forward`` and ``harmonize(target_rest_forward=)``
 turn the rest pose, which they refuse on the house default (#234).
@@ -9,6 +11,7 @@ turn the rest pose, which they refuse on the house default (#234).
 
 from __future__ import annotations
 
+import pickle
 import warnings
 from pathlib import Path
 
@@ -237,3 +240,182 @@ class TestTheDefaultPointsToTheSetting:
         message = str(raised.value)
         assert message.index("`bvh.lr_mapping = ") < message.index("`bvh.rest_forward = ...`")
         assert "rest up '+x'" in message
+
+
+class TestSettingRestUp:
+    def test_a_stated_rest_up_is_the_rest_up_with_source_set(self):
+        # The hand reads rest up +x from its largest spread.
+        clip = hand()
+        clip.rest_up = "+z"
+        assert clip.rest_up == "+z"
+        report = clip.orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+z", "set")
+
+    @pytest.mark.parametrize("cleared", [None, "auto"])
+    def test_none_or_auto_returns_to_the_reading(self, cleared):
+        clip = hand()
+        clip.rest_up = "+z"
+        clip.rest_up = cleared
+        report = clip.orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+x", "largest_spread")
+
+    def test_an_upper_case_axis_is_normalised(self):
+        clip = hand()
+        clip.rest_up = "-Z"
+        assert clip.rest_up == "-z"
+
+    @pytest.mark.parametrize("value", ["+w", "y", "up", "", 1])
+    def test_an_invalid_axis_raises_at_assignment(self, value):
+        clip = hand()
+        clip.rest_up = "+z"
+        with pytest.raises(ValueError, match="Axis must be one of"):
+            clip.rest_up = value
+        assert clip.rest_up == "+z"
+
+
+class TestRestUpAtLoad:
+    """``rest_up=`` wherever ``world_up=`` is accepted."""
+
+    # no_lr_pairs.bvh: rest up +y from its head.
+    PATH = BVH_DIR / "synthetic" / "no_lr_pairs.bvh"
+
+    @pytest.mark.parametrize(
+        "reader",
+        [
+            read_bvh_file,
+            Bvh.from_file,
+            lambda path, **kw: read_bvh_directory(path.parent, pattern=path.name, **kw)[0],
+            _construct,
+        ],
+        ids=["read_bvh_file", "Bvh.from_file", "read_bvh_directory", "Bvh"],
+    )
+    def test_the_argument_states_the_rest_up(self, reader):
+        # Stated before the guess at load, which compares it with the
+        # first frame's +y.
+        with pytest.warns(UserWarning, match="Rest pose suggests world up is '-z'"):
+            loaded = reader(self.PATH, rest_up="-z")
+        report = loaded.orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("-z", "set")
+
+    def test_auto_is_the_default(self):
+        loaded = read_bvh_file(self.PATH, rest_up="auto")
+        report = loaded.orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+y", "named_joint")
+
+    def test_an_invalid_axis_raises(self):
+        with pytest.raises(ValueError, match="Axis must be one of"):
+            read_bvh_file(self.PATH, rest_up="+w")
+
+
+class TestRestUpGuessesWorldUpAgain:
+    """Stating rest up, or returning it to pybvh's reading, makes a world up
+    the clip guessed itself guess again, as setting the L/R mapping does
+    (ADR 0003): a guess that fell back to rest up reads the stated axis."""
+
+    @staticmethod
+    def _world_up(clip):
+        report = clip.orientation_report
+        return report.world_up, report.world_up_source, report.world_up_inherited
+
+    @pytest.mark.parametrize("cleared", [None, "auto"])
+    def test_a_guess_from_rest_up_is_guessed_again(self, computations, cleared):
+        # The hand guesses world up +x from its rest up, at load.
+        clip = hand()
+        assert self._world_up(clip) == ("+x", "rest_up", False)
+        _ = clip.floor_height
+        assert (computations.world_up, computations.floor_height) == (1, 1)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            clip.rest_up = "+z"
+            assert self._world_up(clip) == ("+z", "rest_up", False)
+            assert clip.world_up == "+z"
+            floor = clip.floor_height
+        assert (computations.world_up, computations.floor_height) == (2, 2)
+        # The scene ground along +z, as a clip told so measures it.
+        along_z = hand()
+        along_z.world_up = "+z"
+        assert floor == along_z.floor_height
+        clip.rest_up = cleared
+        assert self._world_up(clip) == ("+x", "rest_up", False)
+
+    def test_a_guess_from_the_first_frame_comes_out_the_same(self, computations):
+        # bvh_test1.bvh guesses world up +z from its first frame, and
+        # warns of nothing at load.
+        clip = read_bvh_file(BVH_DIR / "bvh_test1.bvh")
+        assert self._world_up(clip) == ("+z", "first_frame", False)
+        floor = clip.floor_height
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            clip.rest_up = "+y"
+            assert clip.world_up == "+z"
+        assert self._world_up(clip) == ("+z", "first_frame", False)
+        assert clip.floor_height == floor
+
+    def test_an_inherited_guess_stays(self):
+        clip = hand()[1:]
+        clip.rest_up = "+z"
+        assert self._world_up(clip) == ("+x", "rest_up", True)
+
+    def test_a_set_world_up_stays(self):
+        clip = hand()
+        clip.world_up = "-z"
+        clip.rest_up = "+z"
+        assert self._world_up(clip) == ("-z", "set", False)
+
+
+class TestRestLeftAgainstAStatedRestUp:
+    """Rest left is measured against the stated rest up, so a measured rest
+    forward (rest left × rest up) follows it."""
+
+    def test_the_hand_has_no_rest_left_whatever_its_rest_up(self):
+        clip = hand()
+        clip.rest_up = "+z"
+        report = clip.orientation_report
+        assert (report.rest_up, report.rest_left) == ("+z", None)
+
+    def test_a_rest_up_across_the_pairs_keeps_rest_left(self):
+        # bvh_test1.bvh: every L/R pair spreads along x alone, left at -x,
+        # and its head gives rest up +z. Measured against +y, the left is
+        # still -x, and the rest pose faces -x × +y = -z.
+        clip = read_bvh_file(BVH_DIR / "bvh_test1.bvh")
+        clip.rest_up = "+y"
+        report = clip.orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+y", "set")
+        assert report.rest_left == "-x"
+        assert (report.rest_forward, report.rest_forward_source) == ("-z", "lr_geometry")
+        assert clip.rest_forward == "-z"
+
+    def test_a_rest_up_along_the_pairs_leaves_no_rest_left(self):
+        # Against -x, the pairs' spread along x is removed whole: no left,
+        # so the rest forward is the default.
+        clip = read_bvh_file(BVH_DIR / "bvh_test1.bvh")
+        clip.rest_up = "-x"
+        report = clip.orientation_report
+        assert report.rest_left is None
+        assert report.rest_forward_source == "default"
+        assert not clip.has_lr_geometry
+
+    def test_mirror_s_automatic_axis_reads_the_stated_rest_up(self):
+        # The automatic lateral axis is rest left, which -x leaves to none.
+        clip = read_bvh_file(BVH_DIR / "bvh_test1.bvh")
+        clip.rest_up = "-x"
+        with pytest.raises(ValueError, match="Cannot infer lateral axis"):
+            clip.mirror()
+
+
+class TestAStatedRestUpTravels:
+    """A stated rest up is one of the user's settings (ADR 0003): every clip
+    pybvh derives keeps it, and so does a pickle."""
+
+    DERIVED = {
+        "copy": lambda clip: clip.copy(),
+        "slice": lambda clip: clip[1:],
+        "pickle": lambda clip: pickle.loads(pickle.dumps(clip)),
+    }
+
+    @pytest.mark.parametrize("derive", DERIVED.values(), ids=DERIVED)
+    def test_the_derived_clip_keeps_it(self, derive):
+        clip = hand()
+        clip.rest_up = "+z"
+        report = derive(clip).orientation_report
+        assert (report.rest_up, report.rest_up_source) == ("+z", "set")

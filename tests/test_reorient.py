@@ -972,6 +972,15 @@ class TestReorientRestForwardRefusesADefault:
     @pytest.mark.parametrize(
         ("make", "default", "other"), NO_PAIR_CLIPS.values(), ids=NO_PAIR_CLIPS
     )
+    def test_a_target_parallel_to_rest_up_gets_the_older_error_first(self, make, default, other):
+        clip = make()
+        with pytest.raises(ValueError, match="cannot be parallel to rest_up") as raised:
+            clip.reorient_rest_forward(clip.rest_up)
+        assert "finds none" not in str(raised.value)
+
+    @pytest.mark.parametrize(
+        ("make", "default", "other"), NO_PAIR_CLIPS.values(), ids=NO_PAIR_CLIPS
+    )
     def test_a_refused_clip_is_left_as_it_was(self, make, default, other):
         clip = make()
         before, report = clip.copy(), clip.orientation_report

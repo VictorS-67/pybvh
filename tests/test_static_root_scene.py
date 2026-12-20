@@ -213,6 +213,15 @@ class TestAChildThatCannotMove:
             operation(clip)
         assert clip == before
 
+    def test_reorient_rest_forward_names_it_before_refusing_a_default_rest_forward(self, clip):
+        # This clip's rest forward is the default, which reorient_rest_forward
+        # also refuses (#234): the older error comes first.
+        assert clip.orientation_report.rest_forward_source == "default"
+        before = clip.copy()
+        with pytest.raises(ValueError, match="'Prop' declares no position channels"):
+            clip.reorient_rest_forward("+x")
+        assert clip == before
+
     def test_the_message(self, clip):
         with pytest.raises(ValueError) as raised:
             clip.translate_root([1.0, 0.0, 0.0])

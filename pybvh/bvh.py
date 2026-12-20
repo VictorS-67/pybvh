@@ -5964,7 +5964,13 @@ class Bvh:
     @overload
     def reorient_rest_forward(self, new_forward: str, inplace: Literal[False] = ...) -> Bvh: ...
     def reorient_rest_forward(self, new_forward: str, inplace: bool = False) -> Bvh | None:
-        """Reorient rest-pose forward direction without changing FK positions.  See :func:`pybvh.transforms.reorient_rest_forward`."""
+        """Reorient rest-pose forward direction without changing FK positions.  See :func:`pybvh.transforms.reorient_rest_forward`.
+
+        Raises
+        ------
+        ValueError
+            As :func:`pybvh.transforms.reorient_rest_forward` raises it.
+        """
         from . import transforms
 
         return transforms.reorient_rest_forward(self, new_forward, inplace=inplace)  # type: ignore[call-overload,return-value]

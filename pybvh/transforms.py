@@ -1406,6 +1406,42 @@ def _required_rest_up(bvh: Bvh) -> str:
     return rest_up
 
 
+def _required_rest_forward(bvh: Bvh) -> str:
+    """*bvh*'s rest forward, for a turn of it: refused when it is the house default.
+
+    Read from the orientation report, not :attr:`~pybvh.bvh.Bvh.rest_forward`,
+    so that a refused clip gets the error alone, not the default's warning
+    before it. Which of the two causes holds is read from the pairs of the
+    body: none, or pairs whose rest left reads ``None``.
+    """
+    report = bvh._body_orientation()
+    assert report.rest_forward is not None  # a clip with a body has one
+    if report.rest_forward_source == "lr_geometry":
+        return report.rest_forward
+    default_note = (
+        f"so its rest forward {report.rest_forward!r} is only the arbitrary-but-stable "
+        f"axis for rest up {report.rest_up!r}, and a turn from it would depend on that "
+        f"choice"
+    )
+    if len(bvh._facing_lr_pairs()) == 0:
+        raise ValueError(
+            f"reorient_rest_forward cannot turn this clip: pybvh reads the direction "
+            f"the rest pose faces from a left/right pair of joints in the body, and "
+            f"finds none, {default_note}. Name one pair, for example "
+            f'`bvh.lr_mapping = {{"LeftArm": "RightArm"}}`, with these names '
+            f"replaced by a left and a right joint of this clip. A skeleton with no "
+            f"left and right joints cannot be turned yet "
+            f"(https://github.com/VictorS-67/pybvh/issues/237)."
+        )
+    raise ValueError(
+        f"reorient_rest_forward cannot turn this clip: the left/right pairs of its "
+        f"body give no left once the part of their left-minus-right spread along "
+        f"rest up {report.rest_up!r} is removed (it lies along rest up, or cancels), "
+        f"{default_note}. Check `bvh.rest_up` (`reorient_rest_up` turns it), or name "
+        f"other pairs with `bvh.lr_mapping`."
+    )
+
+
 @overload
 def reorient_rest_up(bvh: Bvh, new_up: str, *, inplace: Literal[True]) -> None: ...
 @overload
@@ -1522,6 +1558,21 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
         to ``rest_up``; or if the root is static and a child of it
         declares no position channels, naming it: its position is its
         offset, which turns with the rest pose.
+    ValueError
+        If ``rest_forward`` is the default
+        (``orientation_report.rest_forward_source`` is ``"default"``),
+        whatever ``new_forward`` is, even the default axis itself: a turn
+        from it would depend on which axis the house picked. The error
+        names its cause and its way out. Either the body holds no L/R
+        pair (none found, ``lr_mapping`` is ``None``, or its pairs lie
+        outside the body): name one pair in ``lr_mapping``; a skeleton
+        with no left and right joints cannot be turned yet (#237). Or the
+        pairs of the body give no rest left once the part of their spread
+        along ``rest_up`` is removed (it lies along ``rest_up``, or
+        cancels): check ``rest_up`` (``reorient_rest_up`` turns it), or
+        name other pairs.
+        This refusal comes after the errors above, and the clip is left
+        unchanged.
     """
     new_forward = _validate_axis_string(new_forward)
     moving = _moving_joints(bvh, "reorient_rest_forward")
@@ -1529,7 +1580,7 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
     if rest_up[1] == new_forward[1]:
         raise ValueError(f"new_forward ({new_forward}) cannot be parallel to rest_up ({rest_up})")
 
-    current_fwd = bvh.rest_forward
+    current_fwd = _required_rest_forward(bvh)
 
     target = bvh if inplace else bvh.copy()
 

@@ -39,6 +39,8 @@ Any of `reference` / `target_fps` / `target_world_up` / `target_rest_up` / `targ
 - They are dropped, with a single summary `UserWarning` at the end of the call.
 - Or they raise `ValueError`.
 
+`target_rest_forward` raises `ValueError` on a clip whose `rest_forward` is the default (`orientation_report.rest_forward_source` is `"default"`), and `on_incompatible="drop"` does not cover that error.
+
 Pass `return_report=True` to get a JSON-serializable `HarmonizeReport`. It describes every transformation applied to every kept clip:
 
 ```python

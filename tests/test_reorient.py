@@ -13,6 +13,12 @@ import numpy.testing as npt
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
+from default_rest_forward_clips import (
+    NO_PAIR_CLIPS,
+    PAIR_ALONG_REST_UP_CLIPS,
+    clip_with_a_pair_along_rest_up,
+    example_without_lr_mapping,
+)
 from synthetic_bvh import (
     make_disagreement_bvh,
     make_neg_z_up_bvh,
@@ -855,6 +861,151 @@ class TestReorientRestForward:
         result = bvh.reorient_rest_forward(target)
         coords_after = result.node_positions()
         npt.assert_allclose(coords_before, coords_after, atol=1e-10)
+
+
+REST_FORWARD_CALLS = {
+    "function": lambda clip, target: transforms.reorient_rest_forward(clip, target),
+    "function, in place": lambda clip, target: transforms.reorient_rest_forward(
+        clip, target, inplace=True
+    ),
+    "method": lambda clip, target: clip.reorient_rest_forward(target),
+    "method, in place": lambda clip, target: clip.reorient_rest_forward(target, inplace=True),
+}
+
+# The clips of both causes, each with an axis that is not its default and
+# the words of its cause's message.
+REFUSED_CLIPS = {
+    **{name: (make, other, "finds none") for name, (make, _, other) in NO_PAIR_CLIPS.items()},
+    **{
+        name: (make, other, "is removed")
+        for name, (make, _, other) in PAIR_ALONG_REST_UP_CLIPS.items()
+    },
+}
+
+
+class TestReorientRestForwardRefusesADefault:
+    """A clip whose rest forward is the default is never turned (#234):
+    the turn would be measured from an axis the house picked."""
+
+    @pytest.mark.parametrize("call", REST_FORWARD_CALLS.values(), ids=REST_FORWARD_CALLS)
+    @pytest.mark.parametrize("target", ["default", "other"])
+    @pytest.mark.parametrize(
+        ("make", "default", "other"), NO_PAIR_CLIPS.values(), ids=NO_PAIR_CLIPS
+    )
+    def test_no_pair_in_the_body_refuses(self, make, default, other, target, call):
+        clip = make()
+        with pytest.raises(ValueError, match="finds none") as raised:
+            call(clip, default if target == "default" else other)
+        assert 'bvh.lr_mapping = {"LeftArm": "RightArm"}' in str(raised.value)
+        assert "cannot be turned yet" in str(raised.value)
+
+    def test_pairs_outside_the_body_are_no_pair_in_the_body(self):
+        # The two IK targets hang from the static root beside the hips'
+        # tree: with the body anchor at the hips and only them named, the
+        # mapping holds a pair and the body none.
+        clip = read_bvh_file(BVH_DIR / "synthetic" / "ik_targets_static_root.bvh")
+        clip.body_anchor = "Hips"
+        clip.lr_mapping = {"LeftFootIK": "RightFootIK"}
+        assert clip.orientation_report.rest_forward_source == "default"
+        with pytest.raises(ValueError, match="finds none"):
+            clip.reorient_rest_forward("+x")
+
+    @pytest.mark.parametrize("call", REST_FORWARD_CALLS.values(), ids=REST_FORWARD_CALLS)
+    @pytest.mark.parametrize("target", ["+z", "+x"])
+    @pytest.mark.parametrize(
+        "right_arm_offset", [(0, -5, 0), (0, 5, 0)], ids=["along rest up", "coincide"]
+    )
+    def test_a_pair_along_rest_up_refuses_with_its_own_cause(self, right_arm_offset, target, call):
+        # +z is the default for rest up +y, +x is not.
+        clip = clip_with_a_pair_along_rest_up(right_arm_offset)
+        with pytest.raises(ValueError, match="along rest up '\\+y' is removed") as raised:
+            call(clip, target)
+        assert "Check `bvh.rest_up` (`reorient_rest_up` turns it)" in str(raised.value)
+        assert "lr_mapping" in str(raised.value)
+        assert "finds none" not in str(raised.value)
+
+    def test_the_messages(self):
+        with pytest.raises(ValueError) as no_pair:
+            example_without_lr_mapping().reorient_rest_forward("-x")
+        assert str(no_pair.value) == (
+            "reorient_rest_forward cannot turn this clip: pybvh reads the direction the "
+            "rest pose faces from a left/right pair of joints in the body, and finds "
+            "none, so its rest forward '+x' is only the arbitrary-but-stable axis for "
+            "rest up '+z', and a turn from it would depend on that choice. Name one "
+            'pair, for example `bvh.lr_mapping = {"LeftArm": "RightArm"}`, with these '
+            "names replaced by a left and a right joint of this clip. A skeleton with "
+            "no left and right joints cannot be turned yet "
+            "(https://github.com/VictorS-67/pybvh/issues/237)."
+        )
+        with pytest.raises(ValueError) as along_up:
+            clip_with_a_pair_along_rest_up().reorient_rest_forward("+x")
+        assert str(along_up.value) == (
+            "reorient_rest_forward cannot turn this clip: the left/right pairs of its "
+            "body give no left once the part of their left-minus-right spread along "
+            "rest up '+y' is removed (it lies along rest up, or cancels), so its rest "
+            "forward '+z' is only the arbitrary-but-stable axis for "
+            "rest up '+y', and a turn from it would depend on that choice. Check "
+            "`bvh.rest_up` (`reorient_rest_up` turns it), or name other pairs with "
+            "`bvh.lr_mapping`."
+        )
+
+    @pytest.mark.parametrize(
+        ("make", "default", "other"), NO_PAIR_CLIPS.values(), ids=NO_PAIR_CLIPS
+    )
+    def test_a_target_parallel_to_rest_up_gets_the_older_error_first(self, make, default, other):
+        clip = make()
+        with pytest.raises(ValueError, match="cannot be parallel to rest_up") as raised:
+            clip.reorient_rest_forward(clip.rest_up)
+        assert "finds none" not in str(raised.value)
+
+    @pytest.mark.parametrize(
+        ("make", "default", "other"), NO_PAIR_CLIPS.values(), ids=NO_PAIR_CLIPS
+    )
+    def test_an_invalid_axis_gets_the_older_error_first(self, make, default, other):
+        with pytest.raises(ValueError, match="Axis must be one of") as raised:
+            make().reorient_rest_forward("+w")
+        assert "finds none" not in str(raised.value)
+
+    def test_a_degenerate_rest_pose_gets_the_older_error_first(self):
+        # All offsets zero: no rest up, so the rest forward is the default,
+        # and the hips are still the body.
+        clip = make_pos_y_up_bvh()
+        table = clip.to_node_table()
+        for row in table:
+            row["offset"] = [0, 0, 0]
+        clip = clip.copy(nodes=nodes_from_table(table))
+        assert clip.rest_up is None
+        assert clip.body_anchor is not None
+        assert clip.orientation_report.rest_forward_source == "default"
+        with pytest.raises(ValueError, match="the rest pose is degenerate"):
+            clip.reorient_rest_forward("+x")
+
+    @pytest.mark.parametrize(("make", "other", "cause"), REFUSED_CLIPS.values(), ids=REFUSED_CLIPS)
+    def test_a_refused_clip_is_left_as_it_was(self, make, other, cause):
+        clip = make()
+        before, report = clip.copy(), clip.orientation_report
+        with pytest.raises(ValueError, match=cause):
+            clip.reorient_rest_forward(other, inplace=True)
+        assert clip == before
+        assert clip.orientation_report == report
+
+    @pytest.mark.parametrize(("make", "other", "cause"), REFUSED_CLIPS.values(), ids=REFUSED_CLIPS)
+    def test_the_refusal_comes_without_the_default_warning(self, make, other, cause):
+        clip = make()
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            with pytest.raises(ValueError, match=cause):
+                clip.reorient_rest_forward(other)
+
+    def test_naming_one_pair_lets_the_clip_turn(self):
+        # bvh_test1.bvh with one pair named one way faces +y, read from
+        # its L/R geometry.
+        clip = example_without_lr_mapping()
+        clip.lr_mapping = {"LeftArm": "RightArm"}
+        assert clip.orientation_report.rest_forward_source == "lr_geometry"
+        turned = clip.reorient_rest_forward("-y")
+        assert (turned.rest_up, turned.rest_forward) == ("+z", "-y")
+        npt.assert_allclose(turned.node_positions(), clip.node_positions(), atol=1e-9)
 
 
 # ========================================================================

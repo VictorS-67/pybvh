@@ -2406,17 +2406,17 @@ class Bvh:
         warn again. A set :attr:`world_up`, and one inherited from the
         clip this one was derived from, stay.
 
-        A stated rest up is one of your settings, as a set
-        :attr:`world_up` is (ADR 0003). Every clip derived from this one
-        keeps it (a copy, a slice, ``a + b`` from ``a``, :meth:`resample`,
-        :meth:`scale`, a pickle, :meth:`extract_joints`,
-        ``copy(nodes=)``). An edit that turns or reflects the rest pose
-        (:meth:`reorient_world_up`, :meth:`mirror`,
-        :meth:`reorient_rest_up`, :meth:`reorient_rest_forward`) maps it
-        with the offsets, and it stays stated. :meth:`retarget` gives its
+        A stated rest up and a stated :attr:`rest_forward` are your
+        settings, as a set :attr:`world_up` is (ADR 0003). Every clip
+        derived from this one keeps them (a copy, a slice, ``a + b`` from
+        ``a``, :meth:`resample`, :meth:`scale`, a pickle,
+        :meth:`extract_joints`, ``copy(nodes=)``). An edit that turns or
+        reflects the rest pose (:meth:`reorient_world_up`, :meth:`mirror`,
+        :meth:`reorient_rest_up`, :meth:`reorient_rest_forward`) maps them
+        with the offsets, and they stay stated. :meth:`retarget` gives its
         result the stated axes of ``new_skeleton``, or none. The BVH
-        format has no field for it, so writing a file loses it: state it
-        again after reading the file back.
+        format has no field for them, so writing a file loses them: state
+        them again after reading the file back.
 
         Returns
         -------
@@ -2529,17 +2529,9 @@ class Bvh:
         forward along the computed rest up and then rest up is accepted,
         and only a use in between raises.
 
-        A stated rest forward is one of your settings, as a set
-        :attr:`world_up` is (ADR 0003). Every clip derived from this one
-        keeps it (a copy, a slice, ``a + b`` from ``a``, :meth:`resample`,
-        :meth:`scale`, a pickle, :meth:`extract_joints`,
-        ``copy(nodes=)``). An edit that turns or reflects the rest pose
-        (:meth:`reorient_world_up`, :meth:`mirror`,
-        :meth:`reorient_rest_up`, :meth:`reorient_rest_forward`) maps it
-        with the offsets, and it stays stated. :meth:`retarget` gives its
-        result the stated axes of ``new_skeleton``, or none. The BVH
-        format has no field for it, so writing a file loses it: state it
-        again after reading the file back.
+        A stated rest forward is one of your settings: the clips that
+        keep it, the edits that map it, and its loss on write are those of
+        a stated rest up (see :attr:`rest_up`).
 
         Returns
         -------

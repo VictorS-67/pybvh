@@ -396,7 +396,7 @@ bvh.has_lr_geometry                                     # True: the pairs still 
 
 ### The stated axes travel with the clip
 
-A stated axis is one of your settings, as a set `world_up` is. Every clip derived from this one keeps both stated axes: a copy, a slice, `a + b` (from `a`), `resample`, `scale`, a pickle, `extract_joints` and `copy(nodes=)`. The edits that turn or reflect the rest pose map them with the offsets, and they stay stated:
+A stated axis is one of your settings, as a set `world_up` is. [`Bvh.rest_up`](../api/bvh.md#pybvh.bvh.Bvh.rest_up) lists the clips that keep the stated axes, what `retarget` gives, and their loss on write. The edits that turn or reflect the rest pose map them with the offsets, and they stay stated:
 
 | Edit | Stated `rest_up` | Stated `rest_forward` |
 |---|---|---|
@@ -405,7 +405,7 @@ A stated axis is one of your settings, as a set `world_up` is. Every clip derive
 | `reorient_world_up` | turns with the offsets | turns with the offsets |
 | `mirror` | reversed when the lateral axis lies along it, else kept | the same |
 
-`mirror`'s automatic axis, rest left, lies across both, so it keeps them. `retarget(new_skeleton)` gives its result the stated axes of `new_skeleton`, or none, since its rest pose is `new_skeleton`'s. BVH files have no field for the stated axes, so writing a file loses them, as it loses a set `world_up`. State them again after reading the file back.
+`mirror`'s automatic axis, rest left, lies across both, so it keeps them.
 
 ## The heading
 

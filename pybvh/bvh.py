@@ -4757,6 +4757,11 @@ class Bvh:
             for column, node in enumerate(n for n in self.nodes if _is_translating_joint(n))
         }
 
+        def _chain_sum(terms: list[npt.NDArray[np.float64]]) -> npt.NDArray[np.float64]:
+            # A chain of one joint keeps its term as it is: np.sum adds it
+            # to 0.0, which turns a -0.0 into 0.0.
+            return terms[0] if len(terms) == 1 else np.sum(terms, axis=0)
+
         rows: list[dict[str, Any]] = []
         kept_old_j_indices: list[int] = []
         new_translations: list[npt.NDArray[np.float64]] = []
@@ -4798,18 +4803,17 @@ class Bvh:
                     chain.append(walker)
                     walker = walker.parent
                 row["parent"] = row_of[id(walker)]
-                row["offset"] = np.sum([link.offset for link in chain], axis=0)
+                row["offset"] = _chain_sum([link.offset for link in chain])
                 if any(_is_translating_joint(link) for link in chain):
                     row["pos_channels"] = ["X", "Y", "Z"]
                     new_translations.append(
-                        np.sum(
+                        _chain_sum(
                             [
                                 motion["joint_translations"][:, translation_column_of[id(link)]]
                                 if _is_translating_joint(link)
                                 else np.broadcast_to(link.offset, (self.frame_count, 3))
                                 for link in chain
-                            ],
-                            axis=0,
+                            ]
                         )
                     )
             row["rot_channels"] = node.rot_channels  # type: ignore[attr-defined]

@@ -5146,6 +5146,31 @@ class TestResampleExtreme:
 class TestExtractJointsStress:
     """Stress tests for extract_joints."""
 
+    def test_keeping_every_joint_keeps_each_offset_and_its_sign(self, tmp_path):
+        # The walk declares -0.0 offsets ("OFFSET 4.92383 -0.00000 0.00000"):
+        # a kept joint whose parent is kept keeps its offset as it is.
+        walk = read_bvh_file(Path(__file__).parent.parent / "bvh_data" / "cmu_12_01_walk.bvh")
+        joints = [node for node in walk.nodes if not node.is_end_site()]
+        result = walk.extract_joints(joints)
+        assert any(np.signbit(node.offset).any() for node in walk.nodes)
+        for source_row, result_row in zip(
+            walk.to_node_table(), result.to_node_table(), strict=True
+        ):
+            assert result_row["name"] == source_row["name"]
+            np.testing.assert_array_equal(result_row["offset"], source_row["offset"])
+            np.testing.assert_array_equal(
+                np.signbit(result_row["offset"]),
+                np.signbit(source_row["offset"]),
+                err_msg=source_row["name"],
+            )
+        walk.write(tmp_path / "source.bvh")
+        result.write(tmp_path / "result.bvh")
+
+        def offset_lines(path):
+            return [line for line in path.read_text().splitlines() if "OFFSET" in line]
+
+        assert offset_lines(tmp_path / "result.bvh") == offset_lines(tmp_path / "source.bvh")
+
     def test_extract_single_chain(self, bvh_example):
         """Keep root + Spine + Spine1 + Spine2 chain only."""
         keep = ["Hips", "Spine", "Spine1", "Spine2"]

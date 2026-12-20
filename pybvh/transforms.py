@@ -1619,6 +1619,12 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
         name other pairs.
         This refusal comes after the errors above, and the clip is left
         unchanged.
+    ValueError
+        If the rest forward you stated conflicts with pybvh's reading
+        (``orientation_report.rest_frame_conflict`` is not ``None``):
+        the L/R pairs contradict it, or it lies along the rest up pybvh
+        read. The message is that sentence. This refusal comes after
+        the errors above too, and the clip is left unchanged.
     """
     new_forward = _validate_axis_string(new_forward)
     moving = _moving_joints(bvh, "reorient_rest_forward")

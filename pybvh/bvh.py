@@ -2720,11 +2720,16 @@ class Bvh:
         """Whether the rest pose carries usable left/right direction.
 
         ``True`` when the skeleton's L/R joint pairs give a lateral axis
-        in the rest pose that does not lie along :attr:`rest_up`, i.e.
-        when :attr:`rest_forward` is **measured** from this skeleton
-        rather than a house default: ``orientation_report.rest_forward_source
-        == "lr_geometry"``. It is ``False`` exactly when reading
-        :attr:`rest_forward` emits the fallback ``UserWarning``.
+        in the rest pose that does not lie along :attr:`rest_up`:
+        ``orientation_report.rest_left is not None``. With no rest
+        forward stated, that is when :attr:`rest_forward` is **measured**
+        from this skeleton rather than a house default
+        (``orientation_report.rest_forward_source == "lr_geometry"``),
+        and it is ``False`` exactly when reading :attr:`rest_forward`
+        emits the fallback ``UserWarning``. A rest forward you state does
+        not change it: it still says whether the pairs give a left, which
+        the stated axis must then agree with (see :attr:`rest_forward`),
+        and it does not raise when they disagree.
         Like :attr:`rest_forward`, it reads the rest pose alone, never
         :attr:`world_up`.
 
@@ -2760,7 +2765,7 @@ class Bvh:
         rest_forward : The axis whose fallback this reports.
         lr_mapping : The pairs the measurement is derived from.
         """
-        return self._body_orientation().rest_forward_source == "lr_geometry"
+        return self._body_orientation().rest_left is not None
 
     @property
     def lr_pairs(self) -> list[tuple[int, int]] | None:

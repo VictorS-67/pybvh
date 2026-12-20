@@ -187,6 +187,16 @@ class TestWhatIsNotRefused:
         expected = "+x" if clip.orientation_report.rest_up_source == "largest_spread" else "+z"
         assert clip.rest_up == expected
 
+    @pytest.mark.parametrize(
+        "make", [entry[0] for entry in CONFLICTS_WITH_PAIRS.values()], ids=CONFLICTS_WITH_PAIRS
+    )
+    def test_the_pairs_still_give_a_left(self, make):
+        # rest_left is what the pairs measure, whatever was stated:
+        # bvh_test1's left -x, and has_lr_geometry says the pairs give one.
+        clip = make()
+        assert clip.orientation_report.rest_left == "-x"
+        assert clip.has_lr_geometry is True
+
 
 class TestAStatedForwardThatAgrees:
     """A stated rest forward the pairs agree with costs nothing: bvh_test1
@@ -199,6 +209,13 @@ class TestAStatedForwardThatAgrees:
     @pytest.mark.parametrize("call", REFUSED_WITH_PAIRS.values(), ids=REFUSED_WITH_PAIRS)
     def test_mirror_answers(self, call):
         call(_body("+y"))
+
+    def test_has_lr_geometry_stays_true_with_source_set(self):
+        clip = _body("+y")
+        report = clip.orientation_report
+        assert (report.rest_forward, report.rest_forward_source) == ("+y", "set")
+        assert report.rest_left == "-x"
+        assert clip.has_lr_geometry is True
 
 
 class TestTheSettersStayOrderFree:

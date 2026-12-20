@@ -827,15 +827,16 @@ def rotate_vertical(
     # Read on the clip given, before the copy, whose cache of positions
     # it may reuse.
     kernel_pivot = _bvh_vertical_pivot(bvh, pivot)
-    target = bvh._edit_target(inplace)
 
     # Determine up axis — use the Bvh's world_up property so manual
     # overrides are respected.
     if world_up is None:
-        axis_str = target.world_up
+        axis_str = bvh.world_up
     else:
         axis_str = _validate_axis_string(world_up)
     up_idx, up_sign = _axis_index_sign(axis_str)
+    # After the check of world_up, before the first write.
+    target = bvh._edit_target(inplace)
 
     # Each moving joint turns as the kernel turns a root: its own column of
     # angles, in its own Euler order, and its world position. A loop, since

@@ -954,6 +954,10 @@ REFUSED_IN_PLACE = {
         lambda c: transforms.mirror(c, lr_mapping={"Nope": "Nada"}, inplace=True),
         "lr_mapping references unknown joint names",
     ),
+    "rotate_vertical": (
+        lambda c: transforms.rotate_vertical(c, 1.0, world_up="up", inplace=True),
+        "Axis must be one of",
+    ),
 }
 
 

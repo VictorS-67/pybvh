@@ -3613,11 +3613,12 @@ class TestScaleSkeleton:
         for orig_off, node in zip(original_offsets, result.nodes, strict=True):
             np.testing.assert_allclose(node.offset, orig_off, atol=1e-10)
 
-    def test_scale_zero(self, bvh_example):
-        """scale=0.0 should make all offsets zero."""
-        result = bvh_example.scale(0.0)
-        for node in result.nodes:
-            np.testing.assert_allclose(node.offset, np.zeros(3), atol=1e-10)
+    @pytest.mark.parametrize("factor", [0, 0.0, -0.0])
+    def test_scale_zero_raises(self, bvh_example, factor):
+        """A zero factor, -0.0 included, would collapse every bone to length
+        0, so it is refused."""
+        with pytest.raises(ValueError, match="length 0"):
+            bvh_example.scale(factor)
 
 
 # =============================================================================

@@ -3968,6 +3968,11 @@ class Bvh:
             )
 
         factor = float(scale)
+        if factor == 0:
+            raise ValueError(
+                f"scale must be positive, got {factor}: a factor of 0 would "
+                "collapse every bone to length 0."
+            )
         if factor < 0:
             raise ValueError(
                 f"scale must be positive, got {factor}: a negative factor "

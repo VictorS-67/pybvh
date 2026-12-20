@@ -146,11 +146,18 @@ Some clips lie flat for their whole recording. No guess from the head or the bod
 
 A clip's world up is in one of three states:
 
-- **Set**: you assigned it (`bvh.world_up = '+y'`), passed `world_up=` at load, or the clip is the result of `reorient_world_up`. It stays until you assign another axis.
+- **Set**: you assigned it (`bvh.world_up = '+y'`), passed `world_up=` at load, or the clip is the result of `reorient_world_up`. It stays until you assign another axis, and a `mirror` along world up reverses it (below).
 - **Inferred**: guessed from the clip's own first frame, as above. A clip read from a file, or built with `Bvh(...)`, `Bvh.from_df` or `df_to_bvh`, starts here.
 - **Inherited**: a clip pybvh derives from another reports its source's axis without guessing from its own frames. That covers `copy()`, slicing (`bvh[a:b]`), `a + b` and `a += b` (from `a`), `resample`, every transform (`mirror`, `scale`, `rotate_vertical`, `translate_root`, the noise functions, the reorientations), `retarget`, `change_euler_order`, `extract_joints` and a clip loaded from a pickle. A set axis travels the same way: the derived clip has it set too.
 
-Cutting, resampling or transforming a clip does not change which way gravity points. But a fresh guess on the derived clip could change it. A slice whose first frame is a half bow or a fall can be ambiguous on its own and fall back to the rest pose, where its source was not. A slice whose first frame lies flat with its head near a horizontal axis would get that horizontal axis on its own. Inheriting the answer makes every derived clip agree with its source. It also makes the guess on the source the only one.
+Cutting, resampling or transforming a clip does not change which way gravity points, except by the two edits below. But a fresh guess on the derived clip could change it. A slice whose first frame is a half bow or a fall can be ambiguous on its own and fall back to the rest pose, where its source was not. A slice whose first frame lies flat with its head near a horizontal axis would get that horizontal axis on its own. Inheriting the answer makes every derived clip agree with its source. It also makes the guess on the source the only one.
+
+Two edits move the whole scene so that which way is up in the frames can change. Each carries world up, set or guessed, with the frames:
+
+- `reorient_world_up` rotates the scene. It turns the guess with the frames and sets its target axis.
+- `mirror` reflects the scene along its lateral axis. When that axis is world up, the mirror reverses world up. This happens with `lateral="z"` on a `'+z'` clip, and with the automatic lateral axis on a rest pose lying on its side, whose left then lies along world up. A set axis is reversed and stays set. A guess, the clip's own or an inherited one, is reversed without a new guess and without a new warning. A mirror along another axis keeps world up.
+
+Every other edit keeps world up as it is, set, inferred or inherited.
 
 ```python
 bvh = pybvh.read_bvh_file("walk.bvh")   # inferred from frame 0: '+z'

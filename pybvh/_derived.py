@@ -49,13 +49,14 @@ _CLEARED_BY: Final[dict[str, frozenset[_Change]]] = {
     "floor_height": _SKELETON_OR_MOTION
     | {_Change.WORLD_UP_OVERRIDE, _Change.LR_MAPPING_SETTING, _Change.BODY_ANCHOR_SETTING},
     # The guessed world up, inferred here or inherited from the clip this
-    # one was derived from, outlives pybvh's own edits: none of them
-    # changes which way is up but reorient_world_up, which sets the axis
-    # as an override and turns the guess with the frames (ADR 0003,
-    # decision 3). The user setting the L/R mapping starts the clip's own
-    # guess again: it is read from the body anchor, which is found from
-    # the pairs of the mapping, and on a rig with no up marker from rest
-    # up, which is read from the legs of the mapping. Where the anchor
+    # one was derived from, outlives pybvh's own edits: an edit that moves
+    # the scene as a whole (reorient_world_up, mirror) carries the guess
+    # by the map it applies to the frames, and every other edit keeps
+    # which way is up (ADR 0003, decision 3). The user setting the L/R
+    # mapping starts the clip's own guess again: it is read from the body
+    # anchor, which is found from the pairs of the mapping, and on a rig
+    # with no up marker from rest up, which is read from the legs of the
+    # mapping. Where the anchor
     # stays, a guess from the first frame or the house default is made
     # again the same. The inherited guess stays, as it does
     # through a skeleton change: copy(nodes=), extract_joints and
@@ -191,8 +192,8 @@ class DerivedState:
         self._clear(_Change.USER_REPLACED_MOTION)
 
     def world_up_changed(self) -> None:
-        """The user set or cleared the world-up override, or
-        ``reorient_world_up`` turned the guessed axis with the frames."""
+        """The user set or cleared the world-up override, or an edit that
+        moves the scene as a whole carried world up with the frames."""
         self._clear(_Change.WORLD_UP_OVERRIDE)
 
     def lr_mapping_changed(self) -> None:

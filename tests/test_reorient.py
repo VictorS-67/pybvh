@@ -719,6 +719,89 @@ class TestReorientWorldUpRotatesTheGuess:
         assert computations.world_up == guesses
 
 
+def _mirror(bvh, call, inplace, **kwargs):
+    """Mirror ``bvh`` with the function or the method, in place or not, and
+    return the mirrored clip."""
+    if call == "function":
+        result = transforms.mirror(bvh, inplace=inplace, **kwargs)
+    else:
+        result = bvh.mirror(inplace=inplace, **kwargs)
+    return bvh if inplace else result
+
+
+@pytest.mark.parametrize("inplace", [False, True], ids=["copy", "inplace"])
+@pytest.mark.parametrize("call", ["function", "method"])
+class TestMirrorAlongWorldUpCarriesWorldUp:
+    """A mirror whose lateral axis is world up reverses world up, guessed or
+    set, with the frames (#136); a mirror along another axis keeps it."""
+
+    def test_the_guess_is_reversed(self, call, inplace):
+        bvh = read_bvh_file(EXAMPLE)  # guesses '+z' from its first frame
+        floor = bvh.floor_height
+        mirrored = _mirror(bvh, call, inplace, lateral="z")
+        assert mirrored.world_up == "-z"
+        assert mirrored.world_up_inferred == "-z"
+        report = mirrored.orientation_report
+        assert report.world_up_source == "first_frame"
+        # The copy inherits the guess its source made; in place, it stays
+        # the clip's own.
+        assert report.world_up_inherited is not inplace
+        # The floor of the source, reflected through the plane z = 0.
+        assert mirrored.floor_height == pytest.approx(-floor)
+
+    def test_a_set_axis_is_reversed_and_stays_set(self, call, inplace):
+        bvh = read_bvh_file(EXAMPLE, world_up="+z")
+        mirrored = _mirror(bvh, call, inplace, lateral="z")
+        assert mirrored.world_up == "-z"
+        assert mirrored.orientation_report.world_up_source == "set"
+
+    def test_the_guess_under_a_wrong_set_axis_is_reversed(self, call, inplace):
+        # The guess '+z' is made at load, then overridden by a wrong '+x',
+        # which a mirror along z keeps; clearing it gives the guess, reversed.
+        bvh = read_bvh_file(EXAMPLE)
+        bvh.world_up = "+x"
+        mirrored = _mirror(bvh, call, inplace, lateral="z")
+        assert mirrored.world_up == "+x"
+        mirrored.world_up = "auto"
+        assert mirrored.world_up == "-z"
+
+    def test_the_automatic_axis_along_world_up_reverses_it(self, call, inplace):
+        # Lying on its side, the rest pose's left is '+z', world up.
+        side = read_bvh_file(EXAMPLE).reorient_rest_up("+x")
+        assert side.orientation_report.rest_left == "+z"
+        mirrored = _mirror(side, call, inplace)
+        assert mirrored.world_up == "-z"
+
+    def test_a_mirror_along_another_axis_keeps_world_up(self, call, inplace):
+        bvh = read_bvh_file(EXAMPLE)  # rest left '-x'
+        mirrored = _mirror(bvh, call, inplace)
+        assert mirrored.world_up == "+z"
+        assert mirrored.world_up_inferred == "+z"
+
+    def test_a_slice_of_the_mirrored_clip_inherits_the_reversed_axis(self, call, inplace):
+        mirrored = _mirror(read_bvh_file(EXAMPLE), call, inplace, lateral="z")
+        sliced = mirrored[5:]
+        assert sliced.world_up == "-z"
+        assert sliced.orientation_report.world_up_inherited
+
+    def test_the_guess_is_not_made_again(self, call, inplace, computations):
+        bvh = read_bvh_file(EXAMPLE)
+        guesses = computations.world_up
+        mirrored = _mirror(bvh, call, inplace, lateral="z")
+        assert mirrored.world_up == "-z"
+        assert computations.world_up == guesses
+
+    def test_a_guess_that_warned_does_not_warn_again(self, call, inplace):
+        # bvh_test3's frame 0 ('+z') and rest pose ('+y') disagree: the
+        # guess at load warns, and the reversed guess is the same guess.
+        with pytest.warns(UserWarning, match="Rest pose suggests"):
+            bvh = read_bvh_file(TEST3)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            mirrored = _mirror(bvh, call, inplace, lateral="z")
+            assert mirrored.world_up == "-z"
+
+
 # ========================================================================
 #  Feature 4: reorient_rest_up
 # ========================================================================

@@ -681,8 +681,10 @@ class Bvh:
         if body_anchor is not None:
             self.body_anchor = body_anchor
         # Before the guess too, which falls back to rest up.
-        self.rest_up = rest_up
-        self.rest_forward = rest_forward
+        if rest_up not in (None, "auto"):
+            self.rest_up = rest_up
+        if rest_forward not in (None, "auto"):
+            self.rest_forward = rest_forward
 
         if world_up == "auto":
             self._settle_world_up()

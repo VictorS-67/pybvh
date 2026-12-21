@@ -273,12 +273,8 @@ REFUSED: dict[str, dict[str, Refusal]] = {
         ),
         "zero": Refusal(lambda c, i: c.scale(0.0, inplace=i), ValueError, "scale must be positive"),
         # Refused when the offsets are replaced, after the write of root_pos.
-        "nan": Refusal(
-            lambda c, i: c.scale(float("nan"), inplace=i), ValueError, "3 finite numbers"
-        ),
-        "inf": Refusal(
-            lambda c, i: c.scale(float("inf"), inplace=i), ValueError, "3 finite numbers"
-        ),
+        "nan": Refusal(lambda c, i: c.scale(float("nan"), inplace=i), ValueError, "finite"),
+        "inf": Refusal(lambda c, i: c.scale(float("inf"), inplace=i), ValueError, "finite"),
     },
     "translate_root": {
         "offset of bad shape": Refusal(

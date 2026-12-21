@@ -278,6 +278,17 @@ REFUSED: dict[str, dict[str, Refusal]] = {
             ValueError,
             "new_skeleton must be a Bvh object",
         ),
+        # A reference of 3 of the clip's joints, built from its node table
+        # (as _rest_up is): strict, the rest of the joints have no match.
+        "strict, joints with no match": Refusal(
+            lambda c, i: c.retarget(
+                Bvh(nodes=nodes_from_table(c.to_node_table())).extract_joints(c.joint_names[:3]),
+                strict=True,
+                inplace=i,
+            ),
+            ValueError,
+            "not found in new_skeleton and strict=True",
+        ),
     },
     "rotate_vertical": {
         "unknown world up": Refusal(

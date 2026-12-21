@@ -11,7 +11,8 @@
 The edits are found by their signature, so a new edit must register here.
 Each case runs on a clip and on its twin, a clip made the same way that no
 edit touches; "as it was" is judged by comparing the two through the public
-surface after the call.
+surface after the call, and through the private world-up guesses, which no
+public member reads without making them.
 """
 
 from __future__ import annotations
@@ -74,18 +75,20 @@ def _messages(caught: list[warnings.WarningMessage]) -> list[str]:
 
 
 def _world_up_guess(clip: Bvh) -> dict[str, Any]:
-    """What shows, through the public surface, whether the clip has made
-    its world-up guess yet, and whether it has warned about it.
+    """What shows whether the clip has made its world-up guess yet, and
+    whether it has warned about it.
 
     No public member reads the guess without making it: ``world_up`` and
     ``orientation_report`` both make it. A copy shows it instead. A copy
     of a clip with frames makes the guess on the clip first, warning
     there unless it warned before; a copy of a clip with no frames
     inherits the guess the clip made, and none it has not made yet
-    (``world_up_inherited``). Read first, as it makes the guess. On a
-    clip with frames, a guess made without its warning is not told from
-    a pending one: no public member tells them apart.
+    (``world_up_inherited``). Read first, as it makes the guess.
     """
+    # Private, and read before the copy and the read make the guess: on a
+    # clip with frames, a guess made without its warning shows through
+    # no public member as other than a pending one.
+    guesses = (clip._derived.inferred_world_up, clip._derived.inherited_world_up)
     with warnings.catch_warnings(record=True) as on_copy:
         warnings.simplefilter("always")
         derived = clip.copy()
@@ -94,6 +97,7 @@ def _world_up_guess(clip: Bvh) -> dict[str, Any]:
         _ = clip.world_up
     report = derived.orientation_report
     return {
+        "guesses made (inferred, inherited)": guesses,
         "warnings when copied": _messages(on_copy),
         "copy inherits world up": report.world_up_inherited,
         "copy's world up": report.world_up,
@@ -389,6 +393,10 @@ IN_PLACE_FAULTS = {
     "reorient_rest_up, unknown axis, no frames": (
         "#240: reorient_rest_up reads rest up, which makes the world-up "
         "guess, before it checks new_up"
+    ),
+    "reorient_rest_up, unknown axis, guess pending": (
+        "#240: reorient_rest_up reads rest up, which makes the world-up "
+        "guess without its warning, before it checks new_up"
     ),
 }
 

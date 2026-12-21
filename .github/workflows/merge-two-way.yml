@@ -14,14 +14,14 @@ on:
   # main moved: a pull request that was up to date now lags it.
   push:
     branches: [main]
-  # A pull request drafted or closed may have held back the others.
-  pull_request_target:
-    types: [ready_for_review, labeled, unlabeled, converted_to_draft, closed]
   # check_suite would not do: it starts no workflow for a suite that GitHub
   # Actions created, which every check here is. A failed run counts too: its
-  # pull request no longer holds back the update of another.
+  # pull request no longer holds back the update of another. Pull request
+  # events relays a pull request marked ready, labelled, drafted or closed
+  # (a drafted or closed one may have held back the others), since GitHub
+  # blocks pull_request_target here by default (#236).
   workflow_run:
-    workflows: [Tests, Lint, Typecheck, Docs, PR hygiene, Commit messages, Backend tests]
+    workflows: [Tests, Lint, Typecheck, Docs, PR hygiene, Commit messages, Backend tests, Pull request events]
     types: [completed]
 
 permissions: {}

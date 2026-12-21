@@ -563,7 +563,8 @@ def root_trajectory(
 
     The heading reference is :attr:`~pybvh.bvh.Bvh.rest_forward`, the
     direction the rest pose faces in the skeleton's own frame (rest left
-    × rest up, read from the rest pose alone). The body anchor's world
+    × rest up, read from the rest pose alone, or the axis the user
+    stated, which builds the heading with no warning). The body anchor's world
     rotation at each frame (its own rotation composed with those of the
     joints above it) carries it into the world, and the heading is its
     projection on the ground. At a frame whose anchor's world rotation
@@ -746,12 +747,16 @@ def facing_frame(bvh: Bvh) -> FacingFrame:
     average nearly vanishes or lies along ``world_up`` (norm below
     ``1e-6``, the body on its side) takes the body's heading at that
     frame (the one :func:`root_trajectory` returns) as its forward, when
-    :attr:`Bvh.rest_forward` is measured and that heading is readable
+    :attr:`Bvh.rest_forward` is measured or stated (set by the user) and
+    that heading is readable
     (:func:`root_trajectory` builds a heading on a defaulted rest
     forward too, for its rate of turn; as a facing it would offer a
     guessed direction as a measured one); otherwise the arbitrary-but-stable per-up-axis default (``'+z'`` for
     a ``y``-up world), with a ``UserWarning`` that names the frames. A
-    skeleton with no ``lr_mapping`` takes that default on every frame,
+    skeleton with no L/R pairs and a stated rest forward (a hand alone,
+    a prop) takes the heading on every frame, the default only where
+    the heading is unreadable. A skeleton with no L/R pairs and a
+    defaulted rest forward takes the default on every frame,
     with a warning that names the skeleton. Every row keeps
     ``forward = left × up``, so the triple stays orthonormal and
     right-handed, and ``left`` is never ``world_up``. The ``valid``

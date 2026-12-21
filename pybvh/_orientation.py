@@ -103,8 +103,8 @@ _UP_BODY_PARTS = ("head", "neck", "chest", "spine")
 _FOOT_NAMES = ("leg", "foot", "toe", "toes")
 
 # What each orientation fact was read from, as OrientationReport names it.
-_RestUpSource = Literal["named_joint", "leg_pair", "largest_spread"]
-_RestForwardSource = Literal["lr_geometry", "default"]
+_RestUpSource = Literal["set", "named_joint", "leg_pair", "largest_spread"]
+_RestForwardSource = Literal["set", "lr_geometry", "default"]
 _WorldUpGuessSource = Literal["first_frame", "rest_up", "default"]
 _WorldUpSource = Literal["set", _WorldUpGuessSource]
 _LrMappingSource = Literal["set", "names"]
@@ -172,6 +172,11 @@ class _RestSkeleton(NamedTuple):
     static_root : bool
         Whether the root declares no channels (``CHANNELS 0``): each of its
         children then heads a tree of its own for the body anchor.
+    stated_rest_up : str or None
+        The rest up the user stated, a signed axis string, or ``None`` to
+        read it from the rest pose. Carried here so that every reader of
+        rest up (rest left, the world-up guess that falls back to it, the
+        report) reads the stated axis (:func:`_infer_rest_up`).
     """
 
     node_names: Sequence[str]
@@ -180,6 +185,7 @@ class _RestSkeleton(NamedTuple):
     is_end_site: npt.NDArray[np.bool_]
     lr_pairs: npt.NDArray[np.intp]
     static_root: bool = False
+    stated_rest_up: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -484,10 +490,11 @@ _MIN_REST_SPREAD = 1e-6
 class _RestUp(NamedTuple):
     """The skeleton's own up and what it was read from.
 
-    ``source`` is ``"named_joint"`` (the up marker,
-    :func:`_up_marker_index`), ``"leg_pair"`` (no marker: opposite the
-    legs, :func:`_up_from_leg_pair`) or ``"largest_spread"`` (neither:
-    the axis along which the body spreads most in the rest pose).
+    ``source`` is ``"set"`` (stated by the user, not read),
+    ``"named_joint"`` (the up marker, :func:`_up_marker_index`),
+    ``"leg_pair"`` (no marker: opposite the legs,
+    :func:`_up_from_leg_pair`) or ``"largest_spread"`` (neither: the axis
+    along which the body spreads most in the rest pose).
     """
 
     axis: str
@@ -551,14 +558,16 @@ def _up_from_leg_pair(skeleton: _RestSkeleton, anchor: int) -> str | None:
 def _infer_rest_up(skeleton: _RestSkeleton, anchor: int) -> _RestUp | None:
     """The skeleton's own up, read from the rest pose alone, with its source.
 
-    The main axis from the body anchor to the node
-    :func:`_up_marker_index` finds; without one, the axis opposite the
-    legs, the L/R pair that meets at the anchor
+    The rest up the user stated (``skeleton.stated_rest_up``) wins: the
+    rest pose is not read for it. Otherwise the main axis from the body
+    anchor to the node :func:`_up_marker_index` finds; without one, the
+    axis opposite the legs, the L/R pair that meets at the anchor
     (:func:`_up_from_leg_pair`); without such a pair, the axis along
     which the body (:func:`_find_body`) spreads most in the rest pose,
-    signed by the side of the anchor its nodes lie on. The largest spread is the weakest reading: a
-    T-pose wider than tall spreads most along its arms, and hips
-    mid-body put as much of it below the anchor as above.
+    signed by the side of the anchor its nodes lie on. The largest
+    spread is the weakest reading: a T-pose wider than tall spreads most
+    along its arms, and hips mid-body put as much of it below the anchor
+    as above.
 
     Parameters
     ----------
@@ -575,6 +584,8 @@ def _infer_rest_up(skeleton: _RestSkeleton, anchor: int) -> _RestUp | None:
         when the rest pose carries no direction (a single node, or every
         node at one point).
     """
+    if skeleton.stated_rest_up is not None:
+        return _RestUp(skeleton.stated_rest_up, "set")
     local = skeleton.rest_positions - skeleton.rest_positions[anchor]
     marker = _up_marker_index(skeleton, anchor)
     if marker is not None:
@@ -1218,7 +1229,9 @@ def _warn_rest_forward_defaulted(rest_forward: str, rest_up: str | None) -> None
         f"{rest_forward!r}, the arbitrary-but-stable axis for {keyed_on}. "
         f"rest_forward, rest_forward_axis and the heading root_trajectory "
         f"builds on it are a default here, not a property of this file. "
-        f"Set `bvh.lr_mapping = {{...}}` to fix it; "
+        f"Set `bvh.lr_mapping = {{...}}` to fix it, or, on a skeleton with no "
+        f"left and right joints, state the axis it faces with "
+        f"`bvh.rest_forward = ...`; "
         f"`bvh.orientation_report.rest_forward_source` is 'default' here.",
         UserWarning,
         stacklevel=user_stacklevel(),
@@ -1427,7 +1440,9 @@ class OrientationReport:
     members of the same names return; each ``*_source`` says whether the
     value was set, measured or defaulted, and how, so a default never
     passes for a measurement (``rest_forward`` and ``world_up`` always
-    answer, whatever the clip carries, on a clip with a body). Frozen: a
+    answer, whatever the clip carries, on a clip with a body, but for a
+    stated ``rest_forward`` pybvh cannot honour, which
+    ``rest_frame_conflict`` records). Frozen: a
     clip's report is replaced, never edited, when what it was read from
     changes.
 
@@ -1454,7 +1469,10 @@ class OrientationReport:
         The skeleton's own up, a signed axis string, ``None`` when the
         rest pose carries no direction (a single node, or every node at
         one point).
-    rest_up_source : {"named_joint", "leg_pair", "largest_spread"} or None
+    rest_up_source : {"set", "named_joint", "leg_pair", "largest_spread"} or None
+        ``"set"``: stated by the user, assigned to
+        :attr:`Bvh.rest_up <pybvh.bvh.Bvh.rest_up>` or passed as
+        ``rest_up=`` at load; the rest pose is not read for it.
         ``"named_joint"``: the main axis from the body anchor to the
         first joint of the body whose name holds ``head`` as a word, else ``neck``,
         ``chest`` or ``spine`` (``Head``, ``mixamorig:Head``, ``Bip01
@@ -1474,7 +1492,10 @@ class OrientationReport:
     rest_forward : str or None
         The direction the rest pose faces in the skeleton's own frame;
         ``None`` on a clip with no body.
-    rest_forward_source : {"lr_geometry", "default"} or None
+    rest_forward_source : {"set", "lr_geometry", "default"} or None
+        ``"set"``: stated by the user, assigned to
+        :attr:`Bvh.rest_forward <pybvh.bvh.Bvh.rest_forward>` or passed as
+        ``rest_forward=`` at load; the rest pose is not read for it.
         ``"lr_geometry"``: ``rest_left × rest_up``, measured.
         ``"default"``: no ``rest_left``, so the house default for
         ``rest_up`` (``'+y'`` gives ``'+z'``, ``'+z'`` gives ``'+x'``,
@@ -1534,6 +1555,15 @@ class OrientationReport:
         largest tree first; when the largest tree is kept, the meeting
         joints compared inside it. Empty for ``"set"`` and
         ``"default"``.
+    rest_frame_conflict : str or None
+        ``None``, or why pybvh cannot honour the rest forward the user
+        stated without overruling it: the L/R pairs give a ``rest_left``
+        whose ``rest_left × rest_up`` differs from it, by axis or sign;
+        or it lies along a ``rest_up`` pybvh read, not one the user
+        stated. The sentence is the error every operation that reads
+        rest forward, rest left or the facing raises on the clip, naming
+        both axes and the fixes; the report records it and does not
+        raise. ``None`` with nothing stated.
     """
 
     rest_up: str | None
@@ -1548,6 +1578,73 @@ class OrientationReport:
     body_anchor: BvhNode | None
     body_anchor_source: _BodyAnchorSource
     body_anchor_candidates: tuple[BvhNode, ...]
+    rest_frame_conflict: str | None
+
+
+def _rest_frame_conflict(
+    stated_rest_forward: str | None,
+    rest_up: _RestUp | None,
+    rest_left: str | None,
+    *,
+    given_pairs: bool = False,
+) -> str | None:
+    """The sentence that refuses a stated rest forward pybvh cannot honour,
+    ``None`` when it can (ADR 0013).
+
+    A fact the user set is never overruled by one pybvh reads, and two
+    readings cannot both win: a stated forward that the L/R pairs
+    contradict (rest left × rest up differs from it, by axis or sign),
+    since ``mirror`` reflects across the plane of the pairs; and a stated
+    forward along a computed rest up. A stated rest up along it is
+    refused at assignment, so a rest up it lies along is pybvh's reading.
+
+    With *given_pairs*, *rest_up* and *rest_left* are read with the pairs
+    of the ``lr_mapping=`` given to ``mirror``, not the clip's: the
+    sentence refuses that call alone, and names the fixes of the call.
+    """
+    if stated_rest_forward is None or rest_up is None:
+        return None
+    if given_pairs:
+        pairs = "the left/right pairs of the lr_mapping= given to mirror()"
+        read_with = f" with {pairs}"
+        refused = (
+            "pybvh overrules neither, so mirror() refuses these pairs, though this "
+            "clip's orientation_report holds no conflict"
+        )
+        along_fix = pairs_fix = (
+            "Correct the given `lr_mapping=`, pass `lateral=` to mirror across an "
+            "axis you choose, or return to pybvh's reading with "
+            "`bvh.rest_forward = None`."
+        )
+    else:
+        pairs = "this skeleton's left/right pairs"
+        read_with = ""
+        refused = (
+            "pybvh overrules neither, so every operation that reads rest forward, "
+            "rest left or the facing refuses this clip"
+        )
+        along_fix = "State the rest up as well, `bvh.rest_up = ...`."
+        pairs_fix = (
+            "Correct the pairs with `bvh.lr_mapping = {...}`, or return to the "
+            "measured axis with `bvh.rest_forward = None`."
+        )
+    if stated_rest_forward[1] == rest_up.axis[1]:
+        return (
+            f"The rest forward you stated, {stated_rest_forward!r}, lies along the "
+            f"rest up pybvh reads from the rest pose{read_with}, {rest_up.axis!r} "
+            f"(source {rest_up.source!r}), and the rest pose cannot face along its "
+            f"own up; {refused}. {along_fix}"
+        )
+    if rest_left is None:
+        return None
+    measured = _infer_rest_forward(rest_left, rest_up.axis)
+    if measured == stated_rest_forward:
+        return None
+    return (
+        f"The rest forward you stated, {stated_rest_forward!r}, contradicts {pairs}: "
+        f"they give rest left {rest_left!r}, so against rest up {rest_up.axis!r} the "
+        f"rest pose faces {measured!r}; {refused}. {pairs_fix}"
+    )
 
 
 def _build_orientation_report(
@@ -1557,6 +1654,7 @@ def _build_orientation_report(
     lr_mapping_source: _LrMappingSource | None,
     body_anchor: _BodyAnchor,
     nodes: Sequence[BvhNode],
+    stated_rest_forward: str | None = None,
 ) -> OrientationReport:
     """Read the skeleton's own frame from the rest pose, beside world up.
 
@@ -1582,6 +1680,9 @@ def _build_orientation_report(
         are ``None``.
     nodes : sequence of BvhNode
         The clip's nodes, which the anchor's indices are read into.
+    stated_rest_forward : str or None
+        The rest forward the user stated, a signed axis string (reported
+        as ``"set"``), or ``None`` to read it from the rest pose.
 
     Returns
     -------
@@ -1598,10 +1699,15 @@ def _build_orientation_report(
     rest_forward: str | None = None
     rest_forward_source: _RestForwardSource | None = None
     rest_up = rest_left = None
+    rest_frame_conflict = None
     if body_anchor.node is not None:
         rest_up, rest_left = _infer_rest_up_and_left(skeleton, body_anchor.node)
-        rest_forward = _infer_rest_forward(rest_left, None if rest_up is None else rest_up.axis)
-        rest_forward_source = "lr_geometry" if rest_left is not None else "default"
+        if stated_rest_forward is not None:
+            rest_forward, rest_forward_source = stated_rest_forward, "set"
+        else:
+            rest_forward = _infer_rest_forward(rest_left, None if rest_up is None else rest_up.axis)
+            rest_forward_source = "lr_geometry" if rest_left is not None else "default"
+        rest_frame_conflict = _rest_frame_conflict(stated_rest_forward, rest_up, rest_left)
     return OrientationReport(
         rest_up=None if rest_up is None else rest_up.axis,
         rest_up_source=None if rest_up is None else rest_up.source,
@@ -1615,6 +1721,7 @@ def _build_orientation_report(
         body_anchor=None if body_anchor.node is None else nodes[body_anchor.node],
         body_anchor_source=body_anchor.source,
         body_anchor_candidates=tuple(nodes[index] for index in body_anchor.candidates),
+        rest_frame_conflict=rest_frame_conflict,
     )
 
 
@@ -1773,8 +1880,8 @@ def _facing_basis(
     rest_forward : str, optional
         The direction the rest pose faces, read with *anchor_rotmats* into
         the heading (:func:`_heading_units`). Pass it only
-        when it is measured: the heading of a defaulted rest forward is
-        no measurement either. Without both, the heading stage is
+        when it is measured or stated: the heading of a defaulted rest
+        forward is no measurement either. Without both, the heading stage is
         skipped.
 
     Returns
@@ -1850,23 +1957,34 @@ def _warn_facing_defaulted_at_frames(world_up: str, frames: Sequence[int]) -> No
     """Warn that the facing rows of clip *frames* carry the house default."""
     shown = ", ".join(str(f) for f in frames[:5])
     more = f" and {len(frames) - 5} more" if len(frames) > 5 else ""
-    _warn_rows_facing_defaulted(world_up, f"At frame{'s' if len(frames) > 1 else ''} {shown}{more}")
+    _warn_rows_facing_defaulted(
+        world_up,
+        f"At frame{'s' if len(frames) > 1 else ''} {shown}{more}",
+        "it lies along world_up too, or rest_forward is itself a default",
+    )
 
 
 def _warn_facing_defaulted_on_pose(world_up: str) -> None:
-    """Warn that the facing of a pose with no clip frame is the house default."""
-    _warn_rows_facing_defaulted(world_up, "On the pose given")
+    """Warn that the facing of a pose with no clip frame is the house default.
+
+    The heading is the body anchor's world rotation at a clip frame
+    applied to rest forward, and a pose given as positions alone holds no
+    rotation, so the warning gives that as the heading's cause.
+    """
+    _warn_rows_facing_defaulted(
+        world_up, "On the pose given", "the pose holds no rotation of the body anchor"
+    )
 
 
-def _warn_rows_facing_defaulted(world_up: str, where: str) -> None:
-    """The warning of the two above, for the rows *where* names."""
+def _warn_rows_facing_defaulted(world_up: str, where: str, no_heading: str) -> None:
+    """The warning of the two above, for the rows *where* names;
+    *no_heading* says why the body's heading cannot stand in."""
     fallback = _FALLBACK_FORWARD[world_up[1]]
     warnings.warn(
         f"{where}, the facing direction cannot be measured: the left/right "
-        f"joints give no direction on the ground (they line up with "
+        f"joints give no direction on the ground (there are none, or they line up with "
         f"world_up={world_up!r}, a body on its side, or coincide), and the "
-        f"body's heading cannot stand in (it lies along world_up too, or "
-        f"rest_forward is itself a default). Falling back to {fallback!r}, "
+        f"body's heading cannot stand in ({no_heading}). Falling back to {fallback!r}, "
         f"the arbitrary-but-stable horizontal axis for that up. "
         f"`facing_frame().valid` is False on such frames.",
         UserWarning,

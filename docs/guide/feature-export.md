@@ -39,7 +39,7 @@ Any of `reference` / `target_fps` / `target_world_up` / `target_rest_up` / `targ
 - They are dropped, with a single summary `UserWarning` at the end of the call.
 - Or they raise `ValueError`.
 
-`target_rest_forward` raises `ValueError` on a clip whose `rest_forward` is the default (`orientation_report.rest_forward_source` is `"default"`), and `on_incompatible="drop"` does not cover that error.
+`target_rest_forward` raises `ValueError` on a clip whose `rest_forward` is the default (`orientation_report.rest_forward_source` is `"default"`), and on a clip whose stated `rest_forward` pybvh cannot honour (`orientation_report.rest_frame_conflict` is not `None`). `on_incompatible="drop"` does not cover these errors. On a skeleton with no left and right joints, state its `rest_forward` before the call (see [Stating the rest frame](world-up.md#stating-the-rest-frame)). With `reference=`, state the reference's rest frame instead: the retarget stage gives each clip the stated axes of `reference`, and drops those of the clip.
 
 Pass `return_report=True` to get a JSON-serializable `HarmonizeReport`. It describes every transformation applied to every kept clip:
 

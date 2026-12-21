@@ -185,7 +185,7 @@ def translate_root(
     if off.shape != (3,):
         raise ValueError(f"offset must have shape (3,), got {off.shape}")
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
     target._set_motion(**moving.motion_at(target, moving.positions(target) + off))  # (F,K,3)+(3,)
     if inplace:
         return None
@@ -297,7 +297,7 @@ def add_rotation_noise(
     if rng is None:
         rng = np.random.default_rng()
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
     if sigma_rad > 0:
         noise = rng.normal(0.0, sigma_rad, target.joint_angles.shape)
         if target.root.is_static():
@@ -381,7 +381,7 @@ def add_position_noise(
     if rng is None:
         rng = np.random.default_rng()
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
     if sigma > 0:
         positions = moving.positions(target)
         # One noise vector per frame, the same for every moving joint.
@@ -562,7 +562,7 @@ def drop_frames(
         motion[entry.name] = array.copy()
         motion[entry.name][drop_mask] = between
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
     target._set_motion(**motion)
     if inplace:
         return None
@@ -827,15 +827,16 @@ def rotate_vertical(
     # Read on the clip given, before the copy, whose cache of positions
     # it may reuse.
     kernel_pivot = _bvh_vertical_pivot(bvh, pivot)
-    target = bvh if inplace else bvh.copy()
 
     # Determine up axis — use the Bvh's world_up property so manual
     # overrides are respected.
     if world_up is None:
-        axis_str = target.world_up
+        axis_str = bvh.world_up
     else:
         axis_str = _validate_axis_string(world_up)
     up_idx, up_sign = _axis_index_sign(axis_str)
+    # After the check of world_up, before the first write.
+    target = bvh._edit_target(inplace)
 
     # Each moving joint turns as the kernel turns a root: its own column of
     # angles, in its own Euler order, and its world position. A loop, since
@@ -1069,6 +1070,12 @@ def mirror(
     measured along world up, :attr:`~pybvh.bvh.Bvh.floor_height` first,
     is then the mirrored clip's.
 
+    A stated :attr:`~pybvh.bvh.Bvh.rest_up` and
+    :attr:`~pybvh.bvh.Bvh.rest_forward` are reflected with the offsets and
+    stay stated: a lateral axis along one of them reverses it, and an axis
+    across both keeps them. The automatic axis, rest left, lies across rest
+    up, and across a stated rest forward that the pairs agree with.
+
     Parameters
     ----------
     bvh : Bvh
@@ -1115,12 +1122,10 @@ def mirror(
     # `_rest_left_of`, where the clip's own pairs find none.
     bvh._body_anchor_index()
 
-    target = bvh if inplace else bvh.copy()
-
     # --- Detect L/R pairs (first, so we can fail fast with a clear error) ---
     explicit_mapping = lr_mapping is not None
     if lr_mapping is None:
-        lr_mapping = target.lr_mapping
+        lr_mapping = bvh.lr_mapping
 
     if not lr_mapping:
         raise ValueError(
@@ -1137,14 +1142,14 @@ def mirror(
     # resolved strictly so typos raise instead of producing silently
     # half-mirrored output; the cached `Bvh.lr_mapping` was already
     # validated on assignment.
-    resolved = target._lr_node_pairs_of(lr_mapping)
+    resolved = bvh._lr_node_pairs_of(lr_mapping)
     if explicit_mapping and resolved.unknown_names:
         raise ValueError(
             f"lr_mapping references unknown joint names: "
             f"{resolved.unknown_names}. Check against `bvh.joint_names`."
         )
-    joints = [n for n in target.nodes if isinstance(n, BvhJoint)]
-    lr_j_pairs = resolved.joint_space_pairs(target.fk_topology.joint_idx)
+    joints = [n for n in bvh.nodes if isinstance(n, BvhJoint)]
+    lr_j_pairs = resolved.joint_space_pairs(bvh.fk_topology.joint_idx)
 
     # A pair swaps its translation columns, so both joints of a pair
     # translate or neither does: a one-sided pair has no column to swap
@@ -1175,7 +1180,7 @@ def mirror(
     # for mirroring (reflecting across the plane perpendicular to the
     # axis is the same operation whether the axis points left or right).
     if lateral is None:
-        rest_left = target._rest_left_of(lr_mapping)
+        rest_left = bvh._rest_left_of(lr_mapping)
         if rest_left is None:
             raise ValueError(
                 "Cannot infer lateral axis from L/R mapping: averaged "
@@ -1201,6 +1206,10 @@ def mirror(
             f"but its L/R partner {right_name!r} has "
             f"{num_right}."
         )
+
+    # After the checks above, before the first write: a refused edit
+    # raises its own error, not the warning of a world-up guess.
+    target = bvh._edit_target(inplace)
 
     # --- Steps 1, 4, 5: Mirror arrays via NumPy-level API ---
     rot_ch = [j.rot_channels for j in joints]
@@ -1232,10 +1241,12 @@ def mirror(
     target._replace_offsets(offsets, translations=new_translations)
 
     # The frames are reflected along the lateral axis, so world up is too:
-    # reversed when the lateral axis is world up, kept otherwise. Last, so
-    # that an edit refused above leaves it as it was.
+    # reversed when the lateral axis is world up, kept otherwise; and the
+    # offsets are, so the stated rest up and rest forward are too. Last, so
+    # that an edit refused above leaves them as they were.
     reflection = np.eye(3)
     reflection[lateral_idx, lateral_idx] = -1.0
+    target._carry_rest_frame(reflection)
     target._carry_world_up(reflection)
 
     if inplace:
@@ -1370,12 +1381,15 @@ def reorient_world_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | Non
         The reoriented copy, or None when ``inplace=True``. Its
         ``world_up`` is *new_up*, set as an override. The guessed axis
         turns with the frames, so assigning ``'auto'`` afterwards gives
-        the axis the rotated frames show.
+        the axis the rotated frames show. A stated
+        :attr:`~pybvh.bvh.Bvh.rest_up` and
+        :attr:`~pybvh.bvh.Bvh.rest_forward` turn with the offsets and stay
+        stated, so they stay true of the rotated rest pose.
     """
     old_up = _validate_axis_string(bvh.world_up)
     new_up = _validate_axis_string(new_up)
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
 
     if old_up == new_up:
         return None if inplace else target
@@ -1405,8 +1419,10 @@ def reorient_world_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | Non
     )
     target._set_motion(joint_angles=angles_copy)
 
-    # 4. Update metadata: world up turns with the frames, last, so that an
-    #    edit refused above leaves it as it was.
+    # 4. Update metadata: world up and the stated rest frame turn with the
+    #    frames and the offsets, last, so that an edit refused above leaves
+    #    them as they were.
+    target._carry_rest_frame(R)
     target._carry_world_up(R)
     target.world_up = new_up
 
@@ -1433,9 +1449,9 @@ def _required_rest_forward(bvh: Bvh) -> str:
     before it. Which of the two causes holds is read from the pairs of the
     body: none, or pairs whose rest left reads ``None``.
     """
-    report = bvh._body_orientation()
+    report = bvh._forward_orientation()
     assert report.rest_forward is not None  # a clip with a body has one
-    if report.rest_forward_source == "lr_geometry":
+    if report.rest_forward_source != "default":
         return report.rest_forward
     default_note = (
         f"so its rest forward {report.rest_forward!r} is only the arbitrary-but-stable "
@@ -1448,9 +1464,10 @@ def _required_rest_forward(bvh: Bvh) -> str:
             f"the rest pose faces from a left/right pair of joints in the body, and "
             f"finds none, {default_note}. Name one pair, for example "
             f'`bvh.lr_mapping = {{"LeftArm": "RightArm"}}`, with these names '
-            f"replaced by a left and a right joint of this clip. A skeleton with no "
-            f"left and right joints cannot be turned yet "
-            f"(https://github.com/VictorS-67/pybvh/issues/237)."
+            f"replaced by a left and a right joint of this clip. On a skeleton with no "
+            f"left and right joints, state the axis its rest pose faces, one "
+            f"perpendicular to rest up {report.rest_up!r}, with `bvh.rest_forward = ...`, "
+            f"or pass `rest_forward=` to read_bvh_file."
         )
     raise ValueError(
         f"reorient_rest_forward cannot turn this clip: the left/right pairs of its "
@@ -1479,6 +1496,10 @@ def reorient_rest_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | None
     are NOT modified.
 
     The rotation is chosen as :func:`reorient_world_up` chooses it.
+    A rest up you stated (``bvh.rest_up = ...``) is the one the turn
+    starts from, and it turns with the rest pose: the result states
+    ``new_up``, with the source ``"set"``. A rest forward you stated
+    turns with the rest pose too, and stays stated.
 
     On a static root (``CHANNELS 0``), each child of the root takes the
     compensating rotation that a root that moves takes, and keeps its
@@ -1489,8 +1510,9 @@ def reorient_rest_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | None
     Parameters
     ----------
     bvh : Bvh
-        Input motion. Its rest-pose up axis is inferred from the joint
-        offsets, as :attr:`~pybvh.bvh.Bvh.rest_up` reports it.
+        Input motion. Its rest-pose up axis is the one
+        :attr:`~pybvh.bvh.Bvh.rest_up` reports: stated, or read from the
+        rest pose.
     new_up : str
         Target rest-pose up axis, e.g. ``'+y'``.
     inplace : bool, optional
@@ -1517,13 +1539,16 @@ def reorient_rest_up(bvh: Bvh, new_up: str, inplace: bool = False) -> Bvh | None
     current_rest_up = _required_rest_up(bvh)
     new_up = _validate_axis_string(new_up)
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
 
     if current_rest_up == new_up:
         return None if inplace else target
 
     R = rotations._axis_aligned_rotation(_axis_to_vector(current_rest_up), _axis_to_vector(new_up))
     _reorient_rest(target, R, moving)
+    # Last, once nothing can raise: a stated up turns onto new_up, and a
+    # stated forward turns with the rest pose.
+    target._carry_rest_frame(R)
     return None if inplace else target
 
 
@@ -1542,6 +1567,9 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
     whatever :attr:`~pybvh.bvh.Bvh.world_up` is, so ``rest_up`` is the
     same afterwards and :attr:`~pybvh.bvh.Bvh.rest_forward` is
     ``new_forward``. ``new_forward`` must not be parallel to ``rest_up``.
+    A rest forward you stated (``bvh.rest_forward = ...``) is the one the
+    turn starts from, and it turns with the rest pose: the result states
+    ``new_forward``, with the source ``"set"``.
 
     On a static root (``CHANNELS 0``), each child of the root takes the
     compensating rotation that a root that moves takes, and keeps its
@@ -1552,9 +1580,10 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
     Parameters
     ----------
     bvh : Bvh
-        Input motion. Its rest-pose forward and up are read from the rest
-        pose, as :attr:`~pybvh.bvh.Bvh.rest_forward` and
-        :attr:`~pybvh.bvh.Bvh.rest_up` report them.
+        Input motion. Its rest-pose forward and up are those
+        :attr:`~pybvh.bvh.Bvh.rest_forward` and
+        :attr:`~pybvh.bvh.Bvh.rest_up` report: stated, or read from the
+        rest pose.
     new_forward : str
         Target rest-pose forward axis, e.g. ``'+y'`` or ``'-z'``.
     inplace : bool, optional
@@ -1584,14 +1613,21 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
         from it would depend on which axis the house picked. The error
         names its cause and its way out. Either the body holds no L/R
         pair (none found, ``lr_mapping`` is ``None``, or its pairs lie
-        outside the body): name one pair in ``lr_mapping``; a skeleton
-        with no left and right joints cannot be turned yet (#237). Or the
+        outside the body): name one pair in ``lr_mapping``; on a skeleton
+        with no left and right joints, state its rest forward
+        (``bvh.rest_forward = ...``). Or the
         pairs of the body give no rest left once the part of their spread
         along ``rest_up`` is removed (it lies along ``rest_up``, or
         cancels): check ``rest_up`` (``reorient_rest_up`` turns it), or
         name other pairs.
         This refusal comes after the errors above, and the clip is left
         unchanged.
+    ValueError
+        If the rest forward you stated conflicts with pybvh's reading
+        (``orientation_report.rest_frame_conflict`` is not ``None``):
+        the L/R pairs contradict it, or it lies along the rest up pybvh
+        read. The message is that sentence. This refusal comes after
+        the errors above too, and the clip is left unchanged.
     """
     new_forward = _validate_axis_string(new_forward)
     moving = _moving_joints(bvh, "reorient_rest_forward")
@@ -1601,7 +1637,7 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
 
     current_fwd = _required_rest_forward(bvh)
 
-    target = bvh if inplace else bvh.copy()
+    target = bvh._edit_target(inplace)
 
     if current_fwd == new_forward:
         return None if inplace else target
@@ -1610,4 +1646,7 @@ def reorient_rest_forward(bvh: Bvh, new_forward: str, inplace: bool = False) -> 
         _axis_to_vector(current_fwd), _axis_to_vector(new_forward), about=_axis_to_vector(rest_up)
     )
     _reorient_rest(target, R, moving)
+    # Last, once nothing can raise: a stated forward turns with the rest
+    # pose, onto new_forward.
+    target._carry_rest_frame(R)
     return None if inplace else target

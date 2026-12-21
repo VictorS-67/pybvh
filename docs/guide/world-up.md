@@ -20,7 +20,7 @@ pybvh reads each orientation fact from one of the two. It never combines an axis
 
 | Frame | Read from | Facts |
 |---|---|---|
-| The skeleton's own frame | the rest pose alone, never `world_up` or the motion | `rest_up`, rest left, `rest_forward` |
+| The skeleton's own frame | the rest pose alone, never `world_up` or the motion, unless you state rest up or rest forward | `rest_up`, rest left, `rest_forward` |
 | The world frame | the motion, against `world_up` | `world_up`, the facing (`forward_at`, `left_at`, `facing_frame`), the heading (`root_trajectory`) |
 
 The rest pose's coordinates are not world coordinates. Only the world rotation of the body anchor at a frame says how the body stands in the world at that frame. It is the one thing that carries a skeleton fact into the world: the heading is the anchor's world rotation applied to `rest_forward`. The body anchor is the joint that the body's measures start from, usually the hips (see [The body anchor](#the-body-anchor)). On a clean file, the two frames agree: rest up is world up. Then the distinction changes no value. On a file whose rest pose is authored in another convention than its motion, the distinction changes values. The bundled `bvh_test3.bvh` animates z-up, with a rest pose authored y-up:
@@ -184,6 +184,8 @@ The clip then guesses again from its new first frame, whether its axis was infer
 
 For a guess that the clip made itself, the guess also starts again when you set `lr_mapping`. On a rig with no head, neck, chest or spine joint, the guess falls back to `rest_up`. On such a rig, `rest_up` is read from the legs of the mapping. So the clip guesses again, and it gets the axis that it would get if the same mapping had been passed at load. `floor_height` is measured again along that axis. A guess from the first frame comes out the same, and it does not warn again. An inherited guess stays, as does a set axis.
 
+The same holds when you state `rest_up`, or return it to pybvh's reading (see [Stating the rest frame](#stating-the-rest-frame)): a guess that falls back to `rest_up` reads the stated axis. Stating `rest_forward` does not touch world up.
+
 ## Manual override
 
 ```python
@@ -196,7 +198,7 @@ The override is a set axis. So it propagates to every clip derived from this one
 
 ## The orientation report
 
-`world_up`, `rest_up` and `rest_forward` always answer, with a default if need be. So their value alone cannot say whether it was measured. `bvh.orientation_report` can say it. It returns a frozen `OrientationReport`, which holds each clip-level orientation fact beside how it was obtained.
+`world_up`, `rest_up` and `rest_forward` answer with a default if need be. `rest_forward` raises on an axis you stated that pybvh cannot honour ([below](#when-pybvh-cannot-honour-a-stated-rest-forward)). So their value alone cannot say whether it was measured. `bvh.orientation_report` can say it. It returns a frozen `OrientationReport`, which holds each clip-level orientation fact beside how it was obtained.
 
 ```python
 report = b3.orientation_report
@@ -205,20 +207,21 @@ report = b3.orientation_report
 #                   world_up='+z', world_up_source='first_frame',
 #                   world_up_inherited=False, lr_mapping_source='names',
 #                   body_anchor=<the Hips node>, body_anchor_source='lr_pairs',
-#                   body_anchor_candidates=(<the Hips node>,))
+#                   body_anchor_candidates=(<the Hips node>,), rest_frame_conflict=None)
 ```
 
 | Field | Values | Says |
 |---|---|---|
-| `rest_up_source` | `"named_joint"`, `"leg_pair"`, `"largest_spread"`, `None` | rest up read from a joint of the body named for the head, neck, chest or spine; else opposite the legs, the L/R pair split across two branches of the body anchor; else from the axis along which the body spreads most in the rest pose; `None` when the rest pose carries no direction |
+| `rest_up_source` | `"set"`, `"named_joint"`, `"leg_pair"`, `"largest_spread"`, `None` | rest up stated by you; else read from a joint of the body named for the head, neck, chest or spine; else opposite the legs, the L/R pair split across two branches of the body anchor; else from the axis along which the body spreads most in the rest pose; `None` when the rest pose carries no direction |
 | `rest_left` | a signed axis or `None` | the skeleton's own left (next sections) |
-| `rest_forward_source` | `"lr_geometry"`, `"default"` | rest forward measured as rest left × rest up, or the house default for a rest pose without usable L/R geometry |
+| `rest_forward_source` | `"set"`, `"lr_geometry"`, `"default"` | rest forward stated by you, measured as rest left × rest up, or the house default for a rest pose without usable L/R geometry |
 | `world_up_source` | `"set"`, `"first_frame"`, `"rest_up"`, `"default"` | world up set by you, guessed from frame 0, guessed from rest up because frame 0 could not decide, or the house `'+y'` |
 | `world_up_inherited` | `bool` | the guess was made on the clip this one was derived from |
 | `lr_mapping_source` | `"set"`, `"names"`, `None` | the L/R mapping set by you, detected from joint names, or absent |
 | `body_anchor` | a node of the clip, or `None` | the joint the body's measures start from; `None` on a clip with no body |
 | `body_anchor_source` | `"set"`, `"lr_pairs"`, `"default"`, `"ambiguous"` | the anchor set by you, found where the L/R pairs meet, the root for a skeleton with no pair, or no body because several candidates are of comparable size |
 | `body_anchor_candidates` | a tuple of nodes | the joints the rule compared, the most joints below them first; empty for `"set"` and `"default"` |
+| `rest_frame_conflict` | a string or `None` | why pybvh cannot honour the rest forward you stated: the error that the operations reading rest forward, rest left or the facing raise (see [When pybvh cannot honour a stated rest forward](#when-pybvh-cannot-honour-a-stated-rest-forward)) |
 
 Reading the sources is how a pipeline tells a measurement from a default without parsing warnings:
 
@@ -235,7 +238,7 @@ Reading the report never warns. A warning about a default fires when the default
 The report is computed once. It is kept until one of these happens:
 
 - The skeleton changes.
-- `world_up`, `lr_mapping` or `body_anchor` is assigned.
+- `world_up`, `lr_mapping`, `body_anchor`, `rest_up` or `rest_forward` is assigned.
 - The motion is assigned.
 
 Facts that change from frame to frame are not in the report. `forward_at`, `left_at` and `facing_frame` carry them. `facing_frame().valid` marks the frames whose facing could not be measured.
@@ -253,7 +256,7 @@ The direction is derived from actual joint positions. pybvh averages, in world s
 
 bvhplot's camera auto-orientation and follow mode use it internally.
 
-`forward_at()` reads the L/R pair list from `bvh.lr_mapping`. If your skeleton's joint names don't follow one of the conventions the [Augmentation guide](augmentation.md#lr-pair-detection) lists (`LeftArm`, `arm.L`, `LArm`, `b_l_upleg`, `左足`, `lThigh`, `lfemur`, and others), `bvh.lr_mapping` will be `None`, and `orientation_report.lr_mapping_source` is `None`. Then `forward_at()` falls back to a house default, with a warning. The house default is an arbitrary-but-stable horizontal axis for `world_up`. To get a meaningful forward, set the mapping explicitly. The [Augmentation guide](augmentation.md#lr-pair-detection) gives the override patterns.
+`forward_at()` reads the L/R pair list from `bvh.lr_mapping`. If your skeleton's joint names don't follow one of the conventions the [Augmentation guide](augmentation.md#lr-pair-detection) lists (`LeftArm`, `arm.L`, `LArm`, `b_l_upleg`, `左足`, `lThigh`, `lfemur`, and others), `bvh.lr_mapping` will be `None`, and `orientation_report.lr_mapping_source` is `None`. Then `forward_at()` falls back to a house default, with a warning, unless you stated `rest_forward`: then it follows the body's heading, built on the axis you stated, and falls back only on a frame whose heading cannot be read. The house default is an arbitrary-but-stable horizontal axis for `world_up`. To get a meaningful forward, set the mapping explicitly. The [Augmentation guide](augmentation.md#lr-pair-detection) gives the override patterns. On a skeleton with no left and right joints, there is no pair to set: state `rest_forward` instead, and the facing follows the body's heading (see [Stating the rest frame](#stating-the-rest-frame)).
 
 ## left_at(frame)
 
@@ -312,14 +315,14 @@ This is a yaw-only, gravity-aligned *facing* frame. `up` is always exactly `worl
 One chain gives every frame its leftward, measured against `world_up`. The facing is built from it:
 
 1. The frame's own leftward, from its L/R pairs.
-2. Where that cannot be read, the heading at that frame, turned a quarter turn about up, when `rest_forward` is measured and the heading can be read. The leftward cannot be read when the L/R pairs line up with world up: the body lies on its side.
+2. Where that cannot be read, the heading at that frame, turned a quarter turn about up, when `rest_forward` is measured or stated and the heading can be read. The leftward cannot be read when the L/R pairs line up with world up: the body lies on its side.
 3. Otherwise, the house default: an arbitrary-but-stable horizontal axis for `world_up`.
 
-Forward is always left × up. So the basis is right-handed with world up on every frame, fallback frames included. `valid` is `False` on the frames of steps 2 and 3. A frame that falls to the house default warns, and the warning names the frame. On a skeleton with no L/R pairs at all, every frame does, and the warning names the skeleton.
+Forward is always left × up. So the basis is right-handed with world up on every frame, fallback frames included. `valid` is `False` on the frames of steps 2 and 3. A frame that falls to the house default warns, and the warning names the frame. On a skeleton with no L/R pairs at all and a default `rest_forward`, every frame does, and the warning names the skeleton. On a skeleton with no L/R pairs and a stated `rest_forward` (a hand alone, a prop), every frame takes the heading. Only a frame whose heading cannot be read falls to the house default, and its warning names the frame.
 
 ## Rest-pose axes: rest_up, rest left and rest_forward
 
-`world_up` and `forward_at(frame)` are read from the motion. `rest_up`, rest left and `rest_forward` are the skeleton's own frame. They are read from the rest pose alone, never from `world_up` or the animation:
+`world_up` and `forward_at(frame)` are read from the motion. `rest_up`, rest left and `rest_forward` are the skeleton's own frame. They are read from the rest pose alone, never from `world_up` or the animation, unless you state rest up or rest forward ([next section](#stating-the-rest-frame)):
 
 ```python
 bvh.rest_up                         # '+y' — the skeleton's own up
@@ -333,18 +336,76 @@ bvh.rest_forward                    # '+z' — the direction the rest pose faces
 
     Without such a pair either, `rest_up` is the axis along which the body spreads most in the rest pose. This is a weak reading. A T-pose wider than tall spreads most along its arms. And hips mid-body put as much of the body below the body anchor as above.
 
-    `rest_up_source` says which (`"named_joint"`, `"leg_pair"`, `"largest_spread"`).
+    `rest_up_source` says which (`"named_joint"`, `"leg_pair"`, `"largest_spread"`), or `"set"` for an axis you stated.
 
-- **Rest left** averages the left-minus-right rest positions of the L/R pairs. Then it removes the `rest_up` component. It snaps what remains to an axis. `mirror` reflects along it. It is in the report only.
+- **Rest left** averages the left-minus-right rest positions of the L/R pairs. Then it removes the `rest_up` component, of a stated `rest_up` too. It snaps what remains to an axis. `mirror` reflects along it. It is in the report only. It cannot be stated.
 
-- **`rest_forward`** is rest left × rest up. Without usable L/R geometry (no pairs, or pairs that lie along rest up), it is the house default for rest up (`'+y'` gives `'+z'`, `'+z'` gives `'+x'`, `'+x'` gives `'+y'`). Then reading it warns. `has_lr_geometry` is `False`, and `rest_forward_source` is `"default"`.
+- **`rest_forward`** is rest left × rest up. Without usable L/R geometry (no pairs, or pairs that lie along rest up), it is the house default for rest up (`'+y'` gives `'+z'`, `'+z'` gives `'+x'`, `'+x'` gives `'+y'`). Then reading it warns. `has_lr_geometry` is `False`, and `rest_forward_source` is `"default"`. A `rest_forward` you state replaces the default, with the source `"set"`, and `has_lr_geometry` stays `False`: to tell a default, read `rest_forward_source`.
 
 On a clean BVH file, `rest_up == world_up` and `rest_forward` matches `forward_at(0)` when the body anchor's world rotation at frame 0 is identity. When they disagree:
 
 - `rest_up != world_up`: the file was authored with the rest pose in one up convention and animated in another. This is the case that triggers the disagreement warning. Fix it with `reorient_rest_up`. `rest_forward` is then a direction in the rest pose's convention, and it may lie along world up, as on `bvh_test3.bvh` above.
 - `rest_forward != forward_at(0)`: the character simply starts the animation facing a different direction from their rest pose. This is normal. `forward_at(0)` is what the viewer sees.
 
-All three are read-only. To actually change `rest_up` or `rest_forward`, call the corresponding `reorient_*` method (see "Reorienting data" below). It rotates the rest-pose offsets. It compensates the joint rotations, so FK positions are unchanged.
+Assigning `rest_up` or `rest_forward` states the axis in place of pybvh's reading ([next section](#stating-the-rest-frame)). It moves no joint. To turn the rest pose so that `rest_up` or `rest_forward` becomes another axis, call the corresponding `reorient_*` method (see [Reorienting data](#reorienting-data)). It rotates the rest-pose offsets. It compensates the joint rotations, so FK positions are unchanged.
+
+## Stating the rest frame
+
+On a body whose joint names pybvh does not recognise, name one L/R pair first, for example `bvh.lr_mapping = {"LeftArm": "RightArm"}` with two joints of your clip. The pair gives `rest_forward`, `mirror`'s axis and the per-frame facing at once. A stated `rest_forward` gives no axis to `mirror`, and the facing only follows the heading built on it, with `valid` `False` on every frame.
+
+A skeleton with no left and right joints, such as a hand alone, a prop or a gizmo, has no pair to name. Which way it faces is a convention you know and pybvh cannot measure. Without a head, neck, chest or spine joint and without legs, its `rest_up` is the axis of largest spread, the weakest reading: a hand alone spreads most along its fingers. State both axes:
+
+```python
+hand = pybvh.read_bvh_file("hand.bvh")
+hand.orientation_report.rest_up_source        # 'largest_spread' ('+x', along the fingers)
+hand.orientation_report.rest_forward_source   # 'default' ('+y')
+hand.rest_up = "+z"
+hand.rest_forward = "+x"
+hand.orientation_report.rest_forward_source   # 'set'
+hand = hand.reorient_rest_forward("-x")       # turns the rest pose; rest_forward is then '-x', still 'set'
+
+hand = pybvh.read_bvh_file("hand.bvh", rest_up="+z", rest_forward="+x")   # the same, at load
+```
+
+- Each takes a signed axis string (`'+x'`, `'-x'`, `'+y'`, `'-y'`, `'+z'`, `'-z'`). Anything else raises `ValueError` at the assignment. Assign `None` or `"auto"` to return to pybvh's reading, as for `world_up`.
+- `read_bvh_file`, `read_bvh_directory`, `Bvh(...)` and `Bvh.from_file` take `rest_up=` and `rest_forward=`, wherever they take `world_up=`.
+- An axis you state wins over pybvh's reading. `rest_up_source` or `rest_forward_source` is then `"set"`, and the rest pose is not read for it.
+- A stated `rest_up` is read wherever rest up is: rest left is measured against it, so `mirror`'s automatic axis and a measured `rest_forward` follow it, and so does the world-up guess that falls back to rest up. Stating it makes a world up that the clip guessed itself guess again (see [When the guess starts again](#when-the-guess-starts-again)).
+- A stated `rest_forward` counts as measured. `reorient_rest_forward` and `harmonize(target_rest_forward=...)` turn the rest pose from it, and the clips they return state their target. With `reference=`, `harmonize` turns from the reference's statement instead: its retarget stage gives each clip the stated axes of `reference`. `root_trajectory()` builds its heading on it without the default warning. The facing takes the heading on the frames whose leftward cannot be read, on every frame of a skeleton with no L/R pairs (see [When a frame's facing cannot be measured](#when-a-frames-facing-cannot-be-measured)). Stating it does not touch world up.
+- A stated `rest_up` and a stated `rest_forward` along one axis, either sign, contradict each other, so the second assignment raises `ValueError`. Otherwise you may state the two in either order.
+
+### When pybvh cannot honour a stated rest forward
+
+A fact you state is never overruled by one pybvh reads. A stated `rest_forward` conflicts with pybvh's reading in two cases:
+
+1. The L/R pairs give a rest left, and rest left × rest up differs from your axis, by axis or by sign. `mirror` reflects across the plane between the pairs, and the facing reads them, so neither your axis nor the pairs can win. Correct `lr_mapping`, or return `rest_forward` to `None`.
+2. Your axis lies along the rest up that pybvh read. The rest pose cannot face along its own up. State `rest_up` as well.
+
+When both hold, the error names the second. pybvh refuses such a clip at use, as it refuses a clip with no body. `orientation_report.rest_frame_conflict` records the conflict, and reading the report does not raise. Every operation that reads rest forward, rest left or the facing raises a `ValueError` with that sentence, naming both axes and the fixes. These are `rest_forward`, `rest_forward_axis`, `forward_at`, `left_at`, `facing_frame`, `root_trajectory`, `mirror` with its automatic lateral axis, `reorient_rest_forward`, `harmonize(target_rest_forward=...)` and drawing, whose camera reads the facing. `rest_up`, `world_up`, `has_lr_geometry`, `mirror(lateral=...)` and `reorient_rest_up` work as on any clip. The assignment itself is not checked against pybvh's reading. So stating `rest_forward` along the computed rest up and then `rest_up` is accepted, and only a use in between raises.
+
+```python
+bvh = pybvh.read_bvh_file("bvh_data/bvh_test1.bvh")   # rest up '+z', rest left '-x': it faces '+y'
+bvh.rest_forward = "+x"                                 # accepted
+bvh.orientation_report.rest_frame_conflict              # "The rest forward you stated, '+x', contradicts
+                                                        # this skeleton's left/right pairs: ..."
+bvh.mirror()                                            # ValueError, with that sentence
+bvh.has_lr_geometry                                     # True: the pairs still give a left
+```
+
+`has_lr_geometry` says whether the pairs give a left, whatever you stated. `orientation_report.rest_left` stays the left the pairs measure.
+
+### The stated axes travel with the clip
+
+A stated axis is one of your settings, as a set `world_up` is. [`Bvh.rest_up`](../api/bvh.md#pybvh.bvh.Bvh.rest_up) lists the clips that keep the stated axes, what `retarget` gives, and their loss on write. The edits that turn or reflect the rest pose map them with the offsets, and they stay stated:
+
+| Edit | Stated `rest_up` | Stated `rest_forward` |
+|---|---|---|
+| `reorient_rest_up(new_up)` | becomes `new_up` | turns with the rest pose |
+| `reorient_rest_forward(new_forward)` | stays | becomes `new_forward` |
+| `reorient_world_up` | turns with the offsets | turns with the offsets |
+| `mirror` | reversed when the lateral axis lies along it, else kept | the same |
+
+`mirror`'s automatic axis, rest left, lies across both, so it keeps them.
 
 ## The heading
 
@@ -366,7 +427,7 @@ bvh.joint_angles = angles
 bvh.root_trajectory()[:3, 2:4]   # NaN: the body anchor faces straight up
 ```
 
-When `rest_forward` is the house default (no usable L/R geometry, and reading it warns), `root_trajectory()` still builds the heading on it. Then both the heading and its rate of turn (`heading_vel`) depend on that guessed reference whenever the anchor pitches or rolls. A tilted anchor's forward projects on the ground at an angle, and turns there at a rate, that differ with the forward it starts from. On a defaulted `rest_forward`, the heading and `heading_vel` are reliable only for an anchor that turns about world up alone. The facing chain takes no heading from such a `rest_forward` (step 2 above). So a facing never offers a guessed direction as a measured one.
+When `rest_forward` is the house default (no usable L/R geometry, and reading it warns), `root_trajectory()` still builds the heading on it. Then both the heading and its rate of turn (`heading_vel`) depend on that guessed reference whenever the anchor pitches or rolls. A tilted anchor's forward projects on the ground at an angle, and turns there at a rate, that differ with the forward it starts from. On a defaulted `rest_forward`, the heading and `heading_vel` are reliable only for an anchor that turns about world up alone. The facing chain takes no heading from such a `rest_forward` (step 2 above). So a facing never offers a guessed direction as a measured one. A `rest_forward` you state is not a default: the heading is built on it without the warning, and the facing takes that heading at step 2.
 
 With `include_velocities=True`, the `NaN` reaches only the `heading_vel` samples whose stencil reads that frame. With the default central stencil, these are the frames either side. Code that feeds the columns to a model or a sum masks every row that holds a `NaN` in any column, or fills those rows. The mask is `np.isnan(traj).any(axis=1)`, over every column, because a heading velocity next to an unreadable heading is `NaN` while its own heading is not. For a facing that is never `NaN`, read `facing_frame()`. Its `valid` flags its fallback frames.
 
@@ -399,7 +460,7 @@ bvh_fixed = bvh.reorient_rest_up('+y')  # FK positions unchanged, rest pose rota
 bvh_fwd = bvh.reorient_rest_forward('+z')  # FK positions unchanged
 ```
 
-`reorient_rest_forward` turns the rest pose about `rest_up`, in the skeleton's own frame. Afterwards, `rest_up` is the same. `rest_forward` is the target. The target is named in the rest pose's frame, and it must not be parallel to `rest_up`. When `rest_forward` is the house default (`rest_forward_source` is `"default"`), `reorient_rest_forward` raises a `ValueError` for every target, since a turn from the default would depend on the house's choice. Where the body holds no L/R pair, name one with `bvh.lr_mapping` to turn such a clip. Where its pairs give no left once the part of their spread along `rest_up` is removed, check `rest_up` (`reorient_rest_up` turns it) or name other pairs. A skeleton with no left and right joints cannot be turned yet ([#237](https://github.com/VictorS-67/pybvh/issues/237)). All three are restricted to axis-aligned rotations (multiples of 90 degrees), for lossless transformation.
+`reorient_rest_forward` turns the rest pose about `rest_up`, in the skeleton's own frame. Afterwards, `rest_up` is the same. `rest_forward` is the target. The target is named in the rest pose's frame, and it must not be parallel to `rest_up`. When `rest_forward` is the house default (`rest_forward_source` is `"default"`), `reorient_rest_forward` raises a `ValueError` for every target, since a turn from the default would depend on the house's choice. Where the body holds no L/R pair, name one with `bvh.lr_mapping` to turn such a clip. Where its pairs give no left once the part of their spread along `rest_up` is removed, check `rest_up` (`reorient_rest_up` turns it) or name other pairs. On a skeleton with no left and right joints, state its `rest_forward` (see [Stating the rest frame](#stating-the-rest-frame)): `reorient_rest_forward` turns from a stated axis. All three are restricted to axis-aligned rotations (multiples of 90 degrees), for lossless transformation.
 
 ## Quick reference
 
@@ -415,11 +476,14 @@ bvh.world_up = '+y'    # manual metadata override
 
 # How each orientation fact was obtained
 bvh.orientation_report.world_up_source      # 'set', 'first_frame', 'rest_up' or 'default'
-bvh.orientation_report.rest_forward_source  # 'lr_geometry' or 'default'
+bvh.orientation_report.rest_forward_source  # 'set', 'lr_geometry' or 'default'
 bvh.orientation_report.body_anchor_source   # 'set', 'lr_pairs', 'default' or 'ambiguous'
 
 # Measure the body from another joint than the rule's
 bvh.body_anchor = 'Hips'
+
+# State the rest frame of a skeleton with no left and right joints (a hand alone, a prop)
+hand = pybvh.read_bvh_file("hand.bvh", rest_up="+z", rest_forward="+x")
 
 # Suppress disagreement warning for bulk processing
 clips = pybvh.read_bvh_directory("dataset/", warn_on_world_up_disagreement=False)

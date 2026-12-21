@@ -86,6 +86,8 @@ def read_bvh_directory(
     lr_mapping: dict[str, str] | None = None,
     skip_errors: bool = False,
     body_anchor: str | None = None,
+    rest_up: str | None = "auto",
+    rest_forward: str | None = "auto",
 ) -> list[Bvh]:
     """Load all BVH files from a directory.
 
@@ -139,6 +141,14 @@ def read_bvh_directory(
         every loaded file (see :func:`read_bvh_file`). A file that has no
         joint of that name, or more than one, fails to load, as
         ``skip_errors`` says.
+    rest_up : str or None, optional
+        The skeleton's own up, a signed axis string, stated on every
+        loaded file (see :func:`read_bvh_file`). ``"auto"`` (default)
+        reads it from each file's rest pose.
+    rest_forward : str or None, optional
+        The direction the rest pose faces, a signed axis string, stated on
+        every loaded file (see :func:`read_bvh_file`). ``"auto"``
+        (default) reads it from each file's rest pose.
 
     Returns
     -------
@@ -203,6 +213,8 @@ def read_bvh_directory(
                         warn_on_world_up_disagreement=warn_on_world_up_disagreement,
                         lr_mapping=lr_mapping,
                         body_anchor=body_anchor,
+                        rest_up=rest_up,
+                        rest_forward=rest_forward,
                     )
                 )
             except Exception as error:
@@ -336,7 +348,11 @@ def harmonize(
         Signed-axis string. Clips whose ``rest_forward`` differs are
         rotated via ``reorient_rest_forward`` so the rest pose faces a
         consistent direction across the dataset. A clip whose
-        ``rest_forward`` is the default raises (see Raises).
+        ``rest_forward`` is the default raises (see Raises); one whose
+        ``rest_forward`` you stated is turned from it, and the result
+        states the target. With ``reference``, state it on
+        ``reference``: the retarget stage gives each clip the stated
+        axes of ``reference``, and drops those of the clip.
     target_euler_order : str or None
         Three-character order like ``'XYZ'`` / ``'ZYX'``. When set,
         clips with any joint whose Euler order differs are re-expressed
@@ -434,10 +450,12 @@ def harmonize(
             b = b.reorient_rest_up(target_rest_up)
             stages["rest_up"] = f"{old_rest_up}→{target_rest_up}"
         if target_rest_forward is not None:
-            # rest_forward is read only with L/R geometry, where it does not
-            # warn; without it, reorient_rest_forward refuses the clip, the
-            # default axis included.
-            old_rest_forward = b.rest_forward if b.has_lr_geometry else None
+            # rest_forward is read only when it is stated or measured, where
+            # it does not warn; on the default, reorient_rest_forward refuses
+            # the clip, the default axis included.
+            old_rest_forward = (
+                None if b.orientation_report.rest_forward_source == "default" else b.rest_forward
+            )
             if old_rest_forward != target_rest_forward:
                 b = b.reorient_rest_forward(target_rest_forward)
                 stages["rest_forward"] = f"{old_rest_forward}→{target_rest_forward}"

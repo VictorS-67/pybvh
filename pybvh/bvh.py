@@ -45,6 +45,7 @@ from ._orientation import (
     _LrMappingSource,
     _LRNodePairs,
     _resolve_lr_node_pairs,
+    _rest_frame_conflict,
     _RestSkeleton,
     _size_reference,
     _warn_facing_defaulted_at_frames,
@@ -420,6 +421,36 @@ def _validated_lr_mapping(mapping: dict[str, str], joint_names: Sequence[str]) -
     return canonical
 
 
+def _mapped_axis(axis_map: npt.NDArray[np.float64], axis: str) -> str:
+    """The signed axis string *axis* mapped by *axis_map*, an axis-aligned
+    orthogonal map (a rotation or a reflection) that an edit applies to the
+    scene or to the offsets: how a clip carries an axis through an edit
+    (:meth:`Bvh._carry_world_up`, :meth:`Bvh._carry_rest_frame`)."""
+    carried = _get_main_direction(axis_map @ _axis_to_vector(axis))
+    assert carried is not None  # an orthogonal map keeps a unit vector unit
+    return carried
+
+
+def _refuse_stated_axes_along(rest_up: str | None, rest_forward: str | None) -> None:
+    """Raise ``ValueError`` when a stated *rest_up* and a stated
+    *rest_forward* lie along one axis, either sign; ``None`` is an axis
+    not stated.
+
+    Each setter of the rest frame calls it with its new value and the other
+    stated axis alone, so the two setters stay order-free: a stated axis
+    that contradicts a computed one is not refused here.
+    """
+    if rest_up is None or rest_forward is None or rest_up[1] != rest_forward[1]:
+        return
+    raise ValueError(
+        f"The stated rest up {rest_up!r} and the stated rest forward "
+        f"{rest_forward!r} lie along one axis: the rest pose cannot face "
+        f"along its own up. State an axis perpendicular to the other, or "
+        f"return one to pybvh's reading with `bvh.rest_up = None` or "
+        f"`bvh.rest_forward = None`."
+    )
+
+
 def _build_rest_pose(bvh: Bvh) -> npt.NDArray[np.float64]:
     """FK of ``bvh``'s skeleton with every angle zero, the root at the origin
     and each translating joint at its offset, the rest pose (ADR 0010).
@@ -581,6 +612,8 @@ class Bvh:
         warn_on_world_up_disagreement: bool = True,
         joint_translations: npt.ArrayLike | None = None,
         body_anchor: NodeSelector | None = None,
+        rest_up: str | None = "auto",
+        rest_forward: str | None = "auto",
     ) -> None:
         # The derived state exists before any property setter runs, so the
         # setters can report their change unconditionally. Each value in it
@@ -602,6 +635,10 @@ class Bvh:
         # None for the one the rule finds. A position, not a node: pybvh's
         # own skeleton edits replace the nodes and keep their order.
         self._body_anchor_setting: int | None = None
+        # The rest up and the rest forward the user stated, each a signed
+        # axis string, or None for pybvh's reading of the rest pose.
+        self._rest_up_setting: str | None = None
+        self._rest_forward_setting: str | None = None
 
         if nodes is None:
             nodes = [BvhRoot()]
@@ -644,6 +681,11 @@ class Bvh:
         # Before the guess below, which may read the anchor.
         if body_anchor is not None:
             self.body_anchor = body_anchor
+        # Before the guess too, which falls back to rest up.
+        if rest_up not in (None, "auto"):
+            self.rest_up = rest_up
+        if rest_forward not in (None, "auto"):
+            self.rest_forward = rest_forward
 
         if world_up == "auto":
             self._settle_world_up()
@@ -1393,8 +1435,9 @@ class Bvh:
 
         The node hierarchy, ``root_pos``, ``joint_angles`` and
         ``joint_translations``, ``frame_time``, ``source_path``, a manual
-        ``world_up``, the warn preference, a user-set L/R mapping and a
-        set :attr:`body_anchor` are copied. Editing either
+        ``world_up``, the warn preference, a user-set L/R mapping, a
+        set :attr:`body_anchor` and a stated :attr:`rest_up` and
+        :attr:`rest_forward` are copied. Editing either
         clip afterwards, its arrays or its nodes, never affects the other.
         A guessed world up is inherited (see :attr:`world_up`). Values the
         clip computes from these (forward-kinematics positions, the floor
@@ -1616,7 +1659,7 @@ class Bvh:
 
         The primary state (skeleton, motion, frame time, source path), the
         user's settings (world-up override, warn preference, L/R choice,
-        set body anchor)
+        set body anchor, stated rest up and rest forward)
         and the world up this clip guessed, which the rebuilt clip
         inherits; never a derived value, which the rebuilt clip computes
         again on first read.
@@ -1642,6 +1685,8 @@ class Bvh:
             # rule: a position, so a name that several nodes carry is
             # carried too.
             "body_anchor_setting": self._body_anchor_setting,
+            "rest_up_setting": self._rest_up_setting,
+            "rest_forward_setting": self._rest_forward_setting,
         }
 
     def __setstate__(self, state: dict[str, Any]) -> None:
@@ -1666,6 +1711,8 @@ class Bvh:
         self._set_lr_mapping_setting(state["lr_mapping_setting"])
         # Absent from a pickle made before the anchor could be set.
         self._set_body_anchor_setting(state.get("body_anchor_setting"))
+        # Absent from a pickle made before the rest frame could be stated.
+        self._restate_rest_frame(state.get("rest_up_setting"), state.get("rest_forward_setting"))
         guess = state["world_up_guess"]
         self._derived.inherited_world_up = None if guess is None else _WorldUpGuess(*guess)
 
@@ -1680,6 +1727,20 @@ class Bvh:
         """
         if self.frame_count > 0 and len(self.nodes) > 1 and self._has_body():
             _ = self.world_up
+
+    def _edit_target(self, inplace: bool) -> Bvh:
+        """The clip an edit of pybvh writes: a copy, or with *inplace* this
+        clip, its world-up guess made first.
+
+        A copy is made after the guess, on this clip (:meth:`__getstate__`),
+        so an edit in place makes it first too: the edit keeps which way is
+        up, and a guess made after it would read the edited rest pose or
+        frames (ADR 0003, decision 3).
+        """
+        if not inplace:
+            return self.copy()
+        self._settle_world_up()
+        return self
 
     def _carry_world_up(self, scene_map: npt.NDArray[np.float64]) -> None:
         """Carry world up, guessed and set, by ``scene_map``, the
@@ -1696,18 +1757,13 @@ class Bvh:
         its new frames.
         """
 
-        def mapped(axis: str) -> str:
-            carried = _get_main_direction(scene_map @ _axis_to_vector(axis))
-            assert carried is not None  # an orthogonal map keeps a unit vector unit
-            return carried
-
         derived = self._derived
         for name in ("inferred_world_up", "inherited_world_up", "world_up_guess_announced"):
             guess = getattr(derived, name)
             if guess is not None:
-                setattr(derived, name, guess._replace(axis=mapped(guess.axis)))
+                setattr(derived, name, guess._replace(axis=_mapped_axis(scene_map, guess.axis)))
         if self._world_up_override is not None:
-            self._world_up_override = mapped(self._world_up_override)
+            self._world_up_override = _mapped_axis(scene_map, self._world_up_override)
         # The mapped axis is the world up every value measured along it
         # now reads, as a new override is.
         derived.world_up_changed()
@@ -1825,7 +1881,9 @@ class Bvh:
           from the first frame comes out the same, and does not warn again.
           Setting :attr:`body_anchor` guesses it again as well, since the
           guess measures from the anchor: the clip gets the axis that
-          ``body_anchor=`` passed at load gives.
+          ``body_anchor=`` passed at load gives. So does stating
+          :attr:`rest_up`, or returning it to pybvh's reading: a guess
+          that falls back to rest up reads the stated axis.
         - **Inherited**: a clip pybvh derives from this one reports the
           axis guessed here, without guessing from its own frames:
           ``copy()``, slicing, ``a + b`` and ``a += b`` (from ``a``),
@@ -1838,7 +1896,8 @@ class Bvh:
           with the frames, as it reverses a guess of the clip's own,
           without guessing again. Assigning motion to the derived clip
           guesses again, as for an inferred axis; setting
-          :attr:`lr_mapping` or :attr:`body_anchor` on it does not.
+          :attr:`lr_mapping`, :attr:`body_anchor` or :attr:`rest_up` on
+          it does not.
 
         :attr:`world_up_inferred` always guesses from this clip's own
         motion: where it differs from ``world_up`` and you set no axis,
@@ -1948,6 +2007,7 @@ class Bvh:
             topology.joint_idx < 0,
             self._mapping_lr_pairs(),
             self.root.is_static(),
+            self._rest_up_setting,
         )
 
     def _warn_about_world_up_guess(self, guess: _WorldUpGuess, rest_up: str | None) -> None:
@@ -1997,7 +2057,7 @@ class Bvh:
     def rest_forward_axis(self) -> Axis:
         """:attr:`rest_forward` parsed into numeric form — ``Axis(index, sign, vector)``.
 
-        Never ``None``: :attr:`rest_forward` always resolves, because it falls back to an arbitrary-but-stable axis perpendicular to :attr:`rest_up` when the skeleton carries no usable L/R geometry. That fallback is indistinguishable here from a measured result; :attr:`orientation_report` (``rest_forward_source``) and :attr:`has_lr_geometry` tell them apart.
+        Never ``None``: :attr:`rest_forward` resolves where it does not raise (a clip with no body, or a stated axis pybvh cannot honour), because it falls back to an arbitrary-but-stable axis perpendicular to :attr:`rest_up` when the skeleton carries no usable L/R geometry. That fallback is indistinguishable here from a measured result; ``orientation_report.rest_forward_source == "default"`` tells them apart.
 
         See Also
         --------
@@ -2082,8 +2142,8 @@ class Bvh:
         Whether :attr:`rest_up`, :attr:`rest_forward` and
         :attr:`world_up` were set, measured or defaulted, and how, with
         the rest pose's left and the source of the L/R mapping; see
-        :class:`~pybvh.OrientationReport` for each field. Those members
-        always answer, a default included, so their return value alone
+        :class:`~pybvh.OrientationReport` for each field. Where those
+        members answer, a default included, their return value alone
         cannot say which it was: this can.
 
         Read without a warning: a warning about a default fires when the
@@ -2094,6 +2154,11 @@ class Bvh:
         motion is assigned
         (:attr:`root_pos`, :attr:`joint_angles`, ``bvh[i] = other``),
         which guesses world up again.
+
+        Reading it never raises, on a clip with no body or on a stated
+        :attr:`rest_forward` that pybvh cannot honour: there
+        ``rest_frame_conflict`` holds the error that the operations
+        reading rest forward, rest left or the facing raise.
 
         Examples
         --------
@@ -2137,6 +2202,7 @@ class Bvh:
             self._lr_mapping_source(),
             self._found_body_anchor(),
             self._nodes,
+            self._rest_forward_setting,
         )
 
     def _lr_mapping_source(self) -> _LrMappingSource | None:
@@ -2300,7 +2366,8 @@ class Bvh:
     def rest_up(self) -> str | None:
         """The skeleton's own up axis, read from the rest pose alone.
 
-        Read-only. The main axis from :attr:`body_anchor` to the first
+        The axis you stated (see *Setting it* below), else the main axis
+        from :attr:`body_anchor` to the first
         joint of the body, in node order, whose name holds ``head`` as a
         word, else ``neck``, ``chest`` or ``spine``, in any case and
         after a ``foo:`` namespace or a ``.001`` suffix: ``Head``,
@@ -2326,20 +2393,90 @@ class Bvh:
         authored with the rest pose in one convention and animated in
         another, and :meth:`reorient_rest_up` can fix it in place.
 
+        **Setting it.** pybvh's reading can be wrong where it is weakest,
+        the axis of largest spread: a hand alone spreads most along its
+        fingers. Assign the skeleton's own up, a signed axis string, or
+        pass ``rest_up=`` to :func:`~pybvh.read_bvh_file` (or
+        :meth:`from_file`, :func:`~pybvh.read_bvh_directory`,
+        ``Bvh(...)``) to state it at load. The axis you stated is the
+        rest up, and :attr:`orientation_report` gives the source
+        ``"set"``: the rest pose is not read for it. Every reader of rest
+        up reads it: rest left is measured against it, so :meth:`mirror`'s
+        automatic axis and a measured :attr:`rest_forward` follow it, and
+        :meth:`reorient_rest_up` turns the rest pose from it; the clip it
+        returns states its target, and a stated :attr:`rest_forward`
+        turns with the rest pose. Assign
+        ``None`` or ``'auto'`` to return to pybvh's reading, as
+        ``world_up = None`` returns to the guess. A stated rest up and a
+        stated :attr:`rest_forward` along one axis contradict each other,
+        so the second assignment raises, whichever it is; each setter
+        reads only the other stated axis, so you may state the two in
+        either order.
+
+        Setting it, or returning to pybvh's reading, makes a world up
+        this clip guessed itself guess again, as setting
+        :attr:`lr_mapping` does: a guess that fell back to rest up
+        (``orientation_report.world_up_source == "rest_up"``) reads the
+        stated axis, and :attr:`floor_height` is measured again along it.
+        A guess from the first frame comes out the same, and does not
+        warn again. A set :attr:`world_up`, and one inherited from the
+        clip this one was derived from, stay.
+
+        A stated rest up and a stated :attr:`rest_forward` are your
+        settings, as a set :attr:`world_up` is (ADR 0003). Every clip
+        derived from this one keeps them (a copy, a slice, ``a + b`` from
+        ``a``, :meth:`resample`, :meth:`scale`, a pickle,
+        :meth:`extract_joints`, ``copy(nodes=)``). An edit that turns or
+        reflects the rest pose (:meth:`reorient_world_up`, :meth:`mirror`,
+        :meth:`reorient_rest_up`, :meth:`reorient_rest_forward`) maps them
+        with the offsets, and they stay stated. :meth:`retarget` gives its
+        result the stated axes of ``new_skeleton``, or none. The BVH
+        format has no field for them, so writing a file loses them: state
+        them again after reading the file back.
+
         Returns
         -------
         str or None
             Signed axis string (e.g. ``'+y'``, ``'+z'``), or ``None``
             when the rest pose is degenerate (single-node skeletons or
-            all-zero offsets) and carries no directional information.
+            all-zero offsets) and carries no directional information,
+            unless you stated one.
+
+        Raises
+        ------
+        ValueError
+            On assignment, if the value is not a signed axis string
+            (``'+x'``, ``'-x'``, ``'+y'``, ``'-y'``, ``'+z'``, ``'-z'``),
+            ``None`` or ``'auto'``; or if it lies along a stated
+            :attr:`rest_forward`, either sign.
+
+        Examples
+        --------
+        >>> bvh = Bvh.from_file('bvh_data/bvh_test1.bvh')
+        >>> bvh.rest_up = '+y'
+        >>> bvh.rest_up, bvh.orientation_report.rest_up_source
+        ('+y', 'set')
+        >>> bvh.rest_forward  # rest left -x, measured against +y
+        '-z'
+        >>> bvh.rest_up = None
+        >>> bvh.orientation_report.rest_up_source
+        'named_joint'
         """
         return self._body_orientation().rest_up
+
+    @rest_up.setter
+    def rest_up(self, value: str | None) -> None:
+        stated = None if value is None or value == "auto" else _validate_axis_string(value)
+        _refuse_stated_axes_along(stated, self._rest_forward_setting)
+        self._rest_up_setting = stated
+        self._derived.rest_up_changed()
 
     @property
     def rest_forward(self) -> str:
         """The direction the rest pose faces, in the skeleton's own frame.
 
-        Read-only. ``rest left × rest up``, where rest left is the rest
+        The axis you stated (see *Setting it* below), else
+        ``rest left × rest up``, where rest left is the rest
         pose's L/R geometry (the pairs of :attr:`lr_mapping` whose two
         joints are in the body, as :attr:`rest_up` reads it) measured
         against :attr:`rest_up`. Read from the rest pose alone, like
@@ -2358,25 +2495,137 @@ class Bvh:
 
         Without usable L/R geometry (no pairs, or pairs that lie along
         rest up) it is a house default for rest up, arbitrary but
-        stable, and reading it warns; :attr:`orientation_report`
-        (``rest_forward_source``) and :attr:`has_lr_geometry` tell the
-        two apart.
+        stable, and reading it warns;
+        ``orientation_report.rest_forward_source == "default"`` tells the
+        two apart. :meth:`reorient_rest_forward` refuses to turn a
+        default.
 
         Use this to check whether a skeleton's rest-pose facing matches
         a dataset convention without having to call
         :func:`reorient_rest_forward` and compare results.
+
+        **Setting it.** On a skeleton with no left and right joints (a
+        hand alone, a prop, a gizmo), which way is forward is a
+        convention you know and pybvh cannot measure. Assign the axis the
+        rest pose faces, a signed axis string, or pass ``rest_forward=``
+        to :func:`~pybvh.read_bvh_file` (or :meth:`from_file`,
+        :func:`~pybvh.read_bvh_directory`, ``Bvh(...)``) to state it at
+        load. The axis you stated is the rest forward, and
+        :attr:`orientation_report` gives the source ``"set"``:
+        :meth:`reorient_rest_forward` and
+        ``harmonize(target_rest_forward=...)`` then turn the rest pose
+        from it, and the clip they return states their target; with
+        ``reference=``, ``harmonize`` turns from the reference's
+        statement, since its retarget stage gives each clip the stated
+        axes of ``reference``. Assign ``None`` or ``'auto'`` to return
+        to pybvh's reading of the rest pose, as ``world_up = None``
+        returns to the guess. Setting it, or returning to pybvh's
+        reading, leaves :attr:`world_up` as it was: it states a fact of
+        the rest pose, not of the world. On a body whose joint names
+        pybvh does not recognise, name one pair in :attr:`lr_mapping`
+        instead: the pairs give the rest forward, and :meth:`mirror` and
+        the per-frame facing read them too.
+
+        A fact you state is never overruled by one pybvh reads, so where
+        pybvh cannot honour the axis you stated, the clip is refused at
+        use, as a clip with no body is. That happens in two cases. First,
+        the L/R pairs give a rest left, and ``rest left × rest up`` differs
+        from your axis, by axis or sign: :meth:`mirror` reflects across
+        the plane of the pairs, so neither can win; correct
+        :attr:`lr_mapping`, or assign ``None``. Second, your axis lies
+        along the rest up pybvh read: state :attr:`rest_up` as well.
+        :attr:`orientation_report` records the conflict, in
+        ``rest_frame_conflict``, and does not raise. Every operation that
+        reads rest forward, rest left or the facing raises it, naming both
+        axes and the fixes: this property, :attr:`rest_forward_axis`,
+        :meth:`forward_at`, :meth:`left_at`, :meth:`facing_frame`,
+        :meth:`root_trajectory`, :meth:`mirror` with its automatic lateral
+        axis, :meth:`reorient_rest_forward`, and
+        ``harmonize(target_rest_forward=...)``. :attr:`rest_up`,
+        :attr:`world_up`, :attr:`has_lr_geometry` and ``mirror(lateral=...)``
+        answer as on any clip. The assignment itself never checks against
+        pybvh's reading, so the two setters stay order-free: stating rest
+        forward along the computed rest up and then rest up is accepted,
+        and only a use in between raises.
+
+        A stated rest forward is one of your settings: the clips that
+        keep it, the edits that map it, and its loss on write are those of
+        a stated rest up (see :attr:`rest_up`).
 
         Returns
         -------
         str
             Signed axis string (e.g. ``'+z'``, ``'-x'``), perpendicular to
             :attr:`rest_up`.
+
+        Raises
+        ------
+        ValueError
+            On assignment, if the value is not a signed axis string
+            (``'+x'``, ``'-x'``, ``'+y'``, ``'-y'``, ``'+z'``, ``'-z'``),
+            ``None`` or ``'auto'``; or if it lies along a stated
+            :attr:`rest_up`, either sign.
+        ValueError
+            On read, if the clip has no body (see :attr:`body_anchor`), or
+            if pybvh cannot honour the axis you stated (above), with
+            ``orientation_report.rest_frame_conflict`` as the message.
+
+        Examples
+        --------
+        >>> bvh = Bvh.from_file('bvh_data/synthetic/no_lr_pairs.bvh')
+        >>> bvh.rest_forward = '-x'
+        >>> bvh.rest_forward, bvh.orientation_report.rest_forward_source
+        ('-x', 'set')
+        >>> bvh.rest_forward = None
+        >>> bvh.orientation_report.rest_forward_source
+        'default'
         """
-        report = self._body_orientation()
+        report = self._forward_orientation()
         assert report.rest_forward is not None  # a clip with a body has one
         if report.rest_forward_source == "default":
             _warn_rest_forward_defaulted(report.rest_forward, report.rest_up)
         return report.rest_forward
+
+    @rest_forward.setter
+    def rest_forward(self, value: str | None) -> None:
+        stated = None if value is None or value == "auto" else _validate_axis_string(value)
+        _refuse_stated_axes_along(self._rest_up_setting, stated)
+        self._rest_forward_setting = stated
+        self._derived.rest_forward_changed()
+
+    def _carry_rest_frame(self, rest_map: npt.NDArray[np.float64]) -> None:
+        """Carry the stated rest up and rest forward by ``rest_map``, the
+        axis-aligned orthogonal map (a rotation or a reflection) an edit
+        applies to the offsets.
+
+        A stated axis is the user's statement about the rest pose, so it
+        is mapped with the offsets and stays set: a turn of the rest pose
+        from rest up to a target sends the stated up to the target, and a
+        turn about rest up sends the old forward to the turn's target.
+        Without a stated axis, the rest pose is read again.
+
+        The two axes are mapped together, not through their setters: one
+        map keeps them apart, while the old value of one could lie along
+        the new value of the other; and the user's statement of rest up
+        guesses world up again, which an edit of the rest pose does not.
+        """
+        up, forward = self._rest_up_setting, self._rest_forward_setting
+        self._restate_rest_frame(
+            None if up is None else _mapped_axis(rest_map, up),
+            None if forward is None else _mapped_axis(rest_map, forward),
+        )
+
+    def _restate_rest_frame(self, rest_up: str | None, rest_forward: str | None) -> None:
+        """Write the stated rest up and rest forward that an edit of the
+        rest pose, or a pickle, gives the clip, ``None`` for pybvh's
+        reading.
+
+        Not through the setters, for the reasons :meth:`_carry_rest_frame`
+        gives: the edit keeps world up, guessed or set.
+        """
+        self._rest_up_setting = rest_up
+        self._rest_forward_setting = rest_forward
+        self._derived.rest_frame_carried()
 
     def _rest_left_of(self, mapping: dict[str, str] | None) -> str | None:
         """The rest pose's left for the pairs of *mapping*, against rest up.
@@ -2387,15 +2636,25 @@ class Bvh:
         left of the clip's own mapping. Rest up is read with the same
         pairs, as it would be with *mapping* set: on a rig without a
         named up joint it comes from them, and from the body anchor those
-        pairs meet at.
+        pairs meet at. Refuses a clip whose stated rest forward pybvh
+        cannot honour, as :meth:`_forward_orientation` does, whatever
+        *mapping* is; and a stated rest forward that the pairs of
+        *mapping* contradict, with a sentence that names the given
+        ``lr_mapping=`` and the fixes of the call (ADR 0013).
         """
+        self._forward_orientation()
         skeleton = self._rest_skeleton()._replace(
             lr_pairs=self._lr_node_pairs_of(mapping).joint_pair_array
         )
         anchor = self._body_anchor_index(
             None if self._body_anchor_setting is not None else _find_body_anchor(skeleton)
         )
-        _rest_up, rest_left = _infer_rest_up_and_left(skeleton, anchor)
+        rest_up, rest_left = _infer_rest_up_and_left(skeleton, anchor)
+        conflict = _rest_frame_conflict(
+            self._rest_forward_setting, rest_up, rest_left, given_pairs=True
+        )
+        if conflict is not None:
+            raise ValueError(conflict)
         return rest_left
 
     @property
@@ -2505,22 +2764,26 @@ class Bvh:
         """Whether the rest pose carries usable left/right direction.
 
         ``True`` when the skeleton's L/R joint pairs give a lateral axis
-        in the rest pose that does not lie along :attr:`rest_up`, i.e.
-        when :attr:`rest_forward` is **measured** from this skeleton
-        rather than a house default: ``orientation_report.rest_forward_source
-        == "lr_geometry"``. It is ``False`` exactly when reading
-        :attr:`rest_forward` emits the fallback ``UserWarning``.
+        in the rest pose that does not lie along :attr:`rest_up`:
+        ``orientation_report.rest_left is not None``. With no rest
+        forward stated, that is when :attr:`rest_forward` is **measured**
+        from this skeleton rather than a house default
+        (``orientation_report.rest_forward_source == "lr_geometry"``),
+        and it is ``False`` exactly when reading :attr:`rest_forward`
+        emits the fallback ``UserWarning``. A rest forward you state does
+        not change it: it still says whether the pairs give a left, which
+        the stated axis must then agree with (see :attr:`rest_forward`),
+        and it does not raise when they disagree.
         Like :attr:`rest_forward`, it reads the rest pose alone, never
         :attr:`world_up`.
 
-        This is the check :attr:`rest_forward` (and so
-        :attr:`rest_forward_axis`) cannot express in its own return
-        value: with no usable L/R geometry it returns an
-        arbitrary-but-stable axis chosen from :attr:`rest_up` alone,
-        which is indistinguishable from a measured result. When it
-        matters whether a facing was derived from the data — comparing
-        a skeleton against a dataset convention, say, where a fallback
-        would "match" every time — check this first.
+        When it matters whether :attr:`rest_forward` is a default, an
+        arbitrary-but-stable axis chosen from :attr:`rest_up` alone that
+        its return value cannot tell from a measured one — comparing a skeleton against a dataset convention, say, where a
+        fallback would "match" every time — check
+        ``orientation_report.rest_forward_source == "default"`` first, not
+        this: a rest forward you state on a skeleton with no pairs is not
+        a default, and this is ``False`` there.
 
         Assigning :attr:`lr_mapping` explicitly is what fixes a ``False``
         on a skeleton whose joints simply are not named recognizably.
@@ -2535,7 +2798,7 @@ class Bvh:
         --------
         >>> bvh = Bvh.from_file('bvh_data/bvh_test1.bvh')
         >>> dataset_convention = '+y'  # the rest facing the dataset assumes
-        >>> if bvh.has_lr_geometry:
+        >>> if bvh.orientation_report.rest_forward_source != "default":
         ...     assert bvh.rest_forward == dataset_convention
         ... else:
         ...     ...  # facing is a default, not a measurement
@@ -2545,7 +2808,7 @@ class Bvh:
         rest_forward : The axis whose fallback this reports.
         lr_mapping : The pairs the measurement is derived from.
         """
-        return self._body_orientation().rest_forward_source == "lr_geometry"
+        return self._body_orientation().rest_left is not None
 
     @property
     def lr_pairs(self) -> list[tuple[int, int]] | None:
@@ -2677,7 +2940,9 @@ class Bvh:
         axes. See :meth:`facing_frame` for the continuous per-frame
         basis as unit vectors, and for the fallback when the frame's
         left/right axis cannot be read (the body's heading at that
-        frame, then a house default, which warns).
+        frame, then a house default, which warns). On a skeleton with no
+        L/R pairs and a stated :attr:`rest_forward`, every frame takes
+        the body's heading.
 
         Parameters
         ----------
@@ -2716,7 +2981,9 @@ class Bvh:
         for the continuous per-frame basis as unit vectors, and its
         fallback. The label is ``world_up × forward_at(frame)``, so it is
         never world up itself, even on a frame whose left/right axis is
-        vertical.
+        vertical. On a skeleton with no L/R pairs and a stated
+        :attr:`rest_forward`, every frame takes the body's heading, as
+        :meth:`forward_at` does.
 
         Parameters
         ----------
@@ -2758,25 +3025,26 @@ class Bvh:
         """The facing chain on *coords*, whose rows are the clip's *frames*.
 
         Gathers the chain's inputs (the facing L/R pairs, world up and,
-        when rest forward is measured, the body anchor's world rotation at
-        *frames*, for the heading),
-        runs it, and warns when a row carries the house default. With
+        when rest forward is measured or stated, the body anchor's world
+        rotation at *frames*, for the heading),
+        runs it, and warns when a row carries the house default: the
+        warning names the skeleton only when it has no pairs and no
+        heading stands in, and names the rows otherwise. With
         *frames* ``None`` the rows are a pose with no clip frame, and the
         heading stage is skipped. Returns ``(forward, left, up, valid)``.
         """
         world_up = self.world_up
-        report = self._body_orientation()
+        report = self._forward_orientation()
         lr_pairs = self._facing_lr_pairs()
         anchor_rotmats = rest_forward = None
-        if frames is not None and lr_pairs.shape[0] > 0:
-            if report.rest_forward_source == "lr_geometry":
-                rest_forward = report.rest_forward
-                anchor_rotmats = self._body_anchor_rotmats(frames)
+        if frames is not None and report.rest_forward_source != "default":
+            rest_forward = report.rest_forward
+            anchor_rotmats = self._body_anchor_rotmats(frames)
         forward, left, up, valid, defaulted = _facing_basis(
             coords, lr_pairs, world_up, anchor_rotmats, rest_forward
         )
         if defaulted.any():
-            if lr_pairs.shape[0] == 0:
+            if lr_pairs.shape[0] == 0 and report.rest_forward_source == "default":
                 _warn_facing_defaulted_no_pairs(world_up)
             elif frames is None:
                 _warn_facing_defaulted_on_pose(world_up)
@@ -2843,6 +3111,22 @@ class Bvh:
         """
         self._body_anchor_index()
         return self.orientation_report
+
+    def _forward_orientation(self) -> OrientationReport:
+        """:attr:`orientation_report`, for a reader of rest forward, rest
+        left or the facing.
+
+        Raises as :meth:`_body_orientation` does, then, on a rest forward
+        the user stated and pybvh cannot honour, ``ValueError`` with the
+        report's ``rest_frame_conflict``: a fact the user set is never
+        overruled by one pybvh reads (ADR 0013), so no reader of rest
+        forward, rest left or the facing gets an answer. The readers of
+        rest up alone, and the report, do not raise for it.
+        """
+        report = self._body_orientation()
+        if report.rest_frame_conflict is not None:
+            raise ValueError(report.rest_frame_conflict)
+        return report
 
     def _body_anchor_positions(self) -> npt.NDArray[np.float64]:
         """The body anchor's world position per frame, shape ``(F, 3)``, read-only.
@@ -2924,6 +3208,8 @@ class Bvh:
         warn_on_world_up_disagreement: bool = True,
         lr_mapping: dict[str, str] | None = None,
         body_anchor: str | None = None,
+        rest_up: str | None = "auto",
+        rest_forward: str | None = "auto",
     ) -> Bvh:
         """Read a Bvh from a ``.bvh`` file — the constructor counterpart of :meth:`write`.
 
@@ -2938,6 +3224,8 @@ class Bvh:
             warn_on_world_up_disagreement=warn_on_world_up_disagreement,
             lr_mapping=lr_mapping,
             body_anchor=body_anchor,
+            rest_up=rest_up,
+            rest_forward=rest_forward,
         )
 
     @classmethod
@@ -3785,7 +4073,12 @@ class Bvh:
         None or Bvh
             The result keeps this clip's world up, set or guessed: a new
             skeleton does not change which way is up, so it is not guessed
-            again from the new offsets (see :attr:`world_up`).
+            again from the new offsets (see :attr:`world_up`). Its rest
+            pose is ``new_skeleton``'s, but for the nodes without a match,
+            which keep their offsets (``strict=False``), so it takes
+            ``new_skeleton``'s stated :attr:`rest_up` and
+            :attr:`rest_forward`, or none: this clip's statements describe
+            a rest pose the result no longer has.
         """
         try:
             new_skel_nodes = new_skeleton.nodes
@@ -3810,8 +4103,14 @@ class Bvh:
             + (offsets - self._offsets())[translating]
         )
 
-        target = self if inplace else self.copy()
+        target = self._edit_target(inplace)
         target._replace_offsets(offsets, translations=translations)
+        # The result's rest pose is new_skeleton's, but for the nodes
+        # without a match, so its stated axes are new_skeleton's: this
+        # clip's describe a rest pose it no longer has.
+        target._restate_rest_frame(
+            new_skeleton._rest_up_setting, new_skeleton._rest_forward_setting
+        )
         if inplace:
             return None
         return target
@@ -3993,7 +4292,7 @@ class Bvh:
                 "To reflect the clip, call mirror(); to resize it, pass a "
                 "positive factor."
             )
-        target = self if inplace else self.copy()
+        target = self._edit_target(inplace)
         # root_pos first: the offset edit sets a static root's root_pos
         # to its new offset, which a later scaling would scale twice.
         target._set_motion(root_pos=target.root_pos * factor)
@@ -4109,15 +4408,15 @@ class Bvh:
         :meth:`_in_euler_order` with the joints that declare rotation
         channels.
         """
-        target = self if inplace else self.copy()
         # The new skeleton is built, and the order checked, before any
-        # angle is converted.
-        table = nodes_to_table(target.nodes)
+        # angle is converted, and before the edit target is taken.
+        table = nodes_to_table(self.nodes)
         joint_rows = [row for row in table if "rot_channels" in row]
         old_orders = [row["rot_channels"] for row in joint_rows]
         for j_idx in joint_indices:
             joint_rows[j_idx]["rot_channels"] = new_order
         new_nodes = nodes_from_table(table)
+        target = self._edit_target(inplace)
 
         # The array the clip holds (the public view is read-only), or on a
         # clip without motion one with no frame to convert.

@@ -67,7 +67,7 @@ _Avoid_: hierarchy dict (the name-keyed form removed in v0.10.0)
 The skeleton as arrays for forward kinematics: offsets, parent indices, joint columns, Euler orders and translation columns (per node, its column of the joint translations, or −1 to use its offset). An FK input bundle, with no names and no orientation.
 
 **Rest pose**:
-The skeleton with every rotation zero, positions the summed offsets. Rest up, rest left and rest forward are read from it alone: its coordinates are the skeleton's own frame, not the world's.
+The skeleton with every rotation zero, positions the summed offsets. Rest up, rest left and rest forward are read from it alone, where the user does not state rest up or rest forward: its coordinates are the skeleton's own frame, not the world's.
 _Avoid_: T-pose, bind pose
 
 **Bone chain**:
@@ -139,16 +139,16 @@ The signed axis that points against gravity in the animation, guessed from the f
 _Avoid_: vertical axis
 
 **Rest up**:
-The skeleton's own up, read from the rest pose alone. It agrees with world up on a clean file and differs on one whose rest pose was authored in another convention than its motion.
+The skeleton's own up, read from the rest pose alone, or stated by the user. It agrees with world up on a clean file and differs on one whose rest pose was authored in another convention than its motion.
 
 **Rest left**:
 The skeleton's own left, read from the rest pose's L/R geometry against rest up: the axis `mirror` reflects along.
 
 **Rest forward**:
-The direction the rest pose faces in the skeleton's own frame: rest left × rest up. Not a direction in the world; the heading is where it meets the world.
+The direction the rest pose faces in the skeleton's own frame: rest left × rest up, or the axis the user stated. Not a direction in the world; the heading is where it meets the world.
 
 **Facing**:
-The horizontal direction the whole body points at a frame, in the world: the frame's own leftward against world up, else the heading at that frame when rest forward is measured (a heading built on a defaulted rest forward would offer a guessed direction as a measured one), else the house default, with forward = left × up. `facing_frame()` gives the continuous `(forward, left, up)` basis, its `valid` false on the fallback rows; `forward_at` and `left_at` snap it to axis labels.
+The horizontal direction the whole body points at a frame, in the world: the frame's own leftward against world up, else the heading at that frame when rest forward is measured or stated (a heading built on a defaulted rest forward would offer a guessed direction as a measured one), else the house default, with forward = left × up. `facing_frame()` gives the continuous `(forward, left, up)` basis, its `valid` false on the fallback rows; `forward_at` and `left_at` snap it to axis labels.
 
 **Heading**:
 The body anchor's own orientation projected on the ground: the anchor's world rotation applied to rest forward, as `root_trajectory` reports it, `NaN` on a frame where that projection is too short to read. Not the direction of travel, and not the facing: a side-stepping character keeps its heading. Built on rest forward even when rest forward is the house default, with its warning; the heading and its rate of turn then both depend on that guessed reference whenever the body anchor pitches or rolls, so they are reliable only for a body anchor that turns about world up alone. The facing takes no heading from a defaulted rest forward.

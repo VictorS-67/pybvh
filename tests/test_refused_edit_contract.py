@@ -3,7 +3,10 @@
 1. A refused in-place call changes nothing: it raises its own error, no
    warning comes first, and the clip is as it was.
 2. A call with ``inplace=False``, refused or accepted, leaves its source as
-   it was, the world-up guess the source has not made yet included.
+   it was, the world-up guess the source has not made yet included. It is
+   checked on a source whose guess is made and on one with no frames: a
+   copy of a clip with frames makes the guess on its source first (ADR
+   0003).
 
 The edits are found by their signature, so a new edit must register here.
 Each case runs on a clip and on its twin, a clip made the same way that no
@@ -273,6 +276,9 @@ REFUSED: dict[str, dict[str, Refusal]] = {
         "nan": Refusal(
             lambda c, i: c.scale(float("nan"), inplace=i), ValueError, "3 finite numbers"
         ),
+        "inf": Refusal(
+            lambda c, i: c.scale(float("inf"), inplace=i), ValueError, "3 finite numbers"
+        ),
     },
     "translate_root": {
         "offset of bad shape": Refusal(
@@ -327,18 +333,18 @@ REFUSALS = {
 }
 
 
-def _cases(rows: dict[str, Any], clips: list[str], faults: dict[str, str]) -> list[Any]:
-    """Each of *rows* on each of *clips*; a case named in *faults*, a
-    fault known on ``main``, is a strict xfail with its reason."""
+def _cases(rows: dict[str, Any], clip_names: list[str], faults: dict[str, str]) -> list[Any]:
+    """Each of *rows* on each clip of *clip_names*; a case named in
+    *faults*, a fault known on ``main``, is a strict xfail with its reason."""
     faults = dict(faults)
     cases = []
     for row, value in rows.items():
-        for clip in clips:
-            case = f"{row}, {clip}"
+        for clip_name in clip_names:
+            case = f"{row}, {clip_name}"
             marks = []
             if case in faults:
                 marks = [pytest.mark.xfail(strict=True, reason=faults.pop(case))]
-            cases.append(pytest.param(value, CLIPS[clip], id=case, marks=marks))
+            cases.append(pytest.param(value, CLIPS[clip_name], id=case, marks=marks))
     assert not faults, f"known faults that name no case: {sorted(faults)}"
     return cases
 
@@ -350,6 +356,18 @@ def _cases(rows: dict[str, Any], clips: list[str], faults: dict[str, str]) -> li
 # The cases that fail on main, and why.
 IN_PLACE_FAULTS = {
     "scale, nan, guess made": "#240: scale(nan) writes root_pos before the offsets refuse it",
+    "scale, inf, guess made": (
+        "#240: scale(inf) multiplies the root's zero offset by inf, whose "
+        "RuntimeWarning comes before the offsets refuse it"
+    ),
+    "scale, inf, guess pending": (
+        "#240: scale(inf) takes its edit target, whose world-up guess warns, "
+        "before the offsets refuse it"
+    ),
+    "scale, inf, no frames": (
+        "#240: scale(inf) multiplies the root's zero offset by inf, whose "
+        "RuntimeWarning comes before the offsets refuse it"
+    ),
     "scale, nan, guess pending": (
         "#240: scale(nan) takes its edit target, whose world-up guess warns, "
         "before the offsets refuse it"

@@ -5,8 +5,9 @@
 2. A call with ``inplace=False``, refused or accepted, leaves its source as
    it was, the world-up guess the source has not made yet included. A
    refused call is checked on every clip. An accepted call is checked on a
-   source whose guess is made and on one with no frames: a copy of a clip
-   with frames makes the guess on its source first (ADR 0003).
+   source whose guess is made, on one with no frames and on one with every
+   setting stated: a copy of a clip with frames makes the guess on its
+   source first (ADR 0003).
 
 The edits are found by their signature, so a new edit must register here.
 Each case runs on a clip and on its twin, a clip made the same way that no
@@ -58,10 +59,25 @@ def _no_frames() -> Bvh:
     return Bvh(nodes=nodes_from_table(clip.to_node_table()))
 
 
+def _settings_stated() -> Bvh:
+    """blender_mixed, whose joints translate, with every setting stated as
+    the value pybvh reads on it, so that none conflicts."""
+    path = BVH_DIR / "synthetic" / "blender_mixed.bvh"
+    return read_bvh_file(
+        path,
+        world_up="+y",
+        lr_mapping=read_bvh_file(path, world_up="+y").lr_mapping,
+        body_anchor="Hips",
+        rest_up="+y",
+        rest_forward="+z",
+    )
+
+
 CLIPS: dict[str, Callable[[], Bvh]] = {
     "guess pending": _guess_pending,
     "guess made": _guess_made,
     "no frames": _no_frames,
+    "settings stated": _settings_stated,
 }
 
 
@@ -356,7 +372,12 @@ def _cases(rows: dict[str, Any], clip_names: list[str], faults: dict[str, str]) 
 # The cases that fail on main, and why.
 IN_PLACE_FAULTS = {
     "scale, nan, guess made": "#240: scale(nan) writes root_pos before the offsets refuse it",
+    "scale, nan, settings stated": "#240: scale(nan) writes root_pos before the offsets refuse it",
     "scale, inf, guess made": (
+        "#240: scale(inf) multiplies the root's zero offset by inf, whose "
+        "RuntimeWarning comes before the offsets refuse it"
+    ),
+    "scale, inf, settings stated": (
         "#240: scale(inf) multiplies the root's zero offset by inf, whose "
         "RuntimeWarning comes before the offsets refuse it"
     ),
@@ -421,7 +442,7 @@ def test_a_refused_in_place_edit_changes_nothing(refusal, make):
 # pending: a copy makes the guess on its source first, so that the copy
 # inherits it (ADR 0003). A call refused before its copy makes none, so a
 # refused call runs on every clip.
-SOURCES = ["guess made", "no frames"]
+SOURCES = ["guess made", "no frames", "settings stated"]
 
 # The cases that fail on main, and why. On a clip with no frames, an edit
 # that reads world up, rest up or rest left on its source, not on its copy,

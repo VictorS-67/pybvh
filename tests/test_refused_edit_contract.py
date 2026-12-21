@@ -3,10 +3,10 @@
 1. A refused in-place call changes nothing: it raises its own error, no
    warning comes first, and the clip is as it was.
 2. A call with ``inplace=False``, refused or accepted, leaves its source as
-   it was, the world-up guess the source has not made yet included. It is
-   checked on a source whose guess is made and on one with no frames: a
-   copy of a clip with frames makes the guess on its source first (ADR
-   0003).
+   it was, the world-up guess the source has not made yet included. A
+   refused call is checked on every clip. An accepted call is checked on a
+   source whose guess is made and on one with no frames: a copy of a clip
+   with frames makes the guess on its source first (ADR 0003).
 
 The edits are found by their signature, so a new edit must register here.
 Each case runs on a clip and on its twin, a clip made the same way that no
@@ -417,25 +417,50 @@ def test_a_refused_in_place_edit_changes_nothing(refusal, make):
 # Promise 2: a call with inplace=False leaves its source as it was
 # ----------------------------------------------------------------------
 
-# Not on a clip with frames whose guess is pending: a copy makes the guess
-# on its source first, so that the copy inherits it (ADR 0003).
+# The sources of an accepted call. Not a clip with frames whose guess is
+# pending: a copy makes the guess on its source first, so that the copy
+# inherits it (ADR 0003). A call refused before its copy makes none, so a
+# refused call runs on every clip.
 SOURCES = ["guess made", "no frames"]
 
 # The cases that fail on main, and why. On a clip with no frames, an edit
 # that reads world up, rest up or rest left on its source, not on its copy,
 # makes the source's world-up guess, which the copy and every later copy
-# of the source inherit.
+# of the source inherit. On a clip whose guess is pending, a call refused
+# after it reads world up or rest up on its source, or after its copy,
+# has made the source's guess.
 COPY_FAULTS = {
     "reorient_rest_up, unknown axis, no frames": (
+        "#240: reorient_rest_up reads rest up on the source, which makes its "
+        "world-up guess, before it checks new_up"
+    ),
+    "reorient_rest_up, unknown axis, guess pending": (
         "#240: reorient_rest_up reads rest up on the source, which makes its "
         "world-up guess, before it checks new_up"
     ),
     "reorient_world_up, unknown axis, no frames": (
         "#240: reorient_world_up reads world up on the source before it checks new_up"
     ),
+    "reorient_world_up, unknown axis, guess pending": (
+        "#240: reorient_world_up reads world up on the source before it checks new_up"
+    ),
+    "rotate_vertical, pivot of bad shape, guess pending": (
+        "#240: the copy makes the source's world-up guess before the kernel "
+        "refuses the pivot's shape"
+    ),
     "rotate_vertical, pivot of bad shape, world up read, no frames": (
         "#240: rotate_vertical reads world up on the source before the "
         "kernel refuses the pivot's shape"
+    ),
+    "rotate_vertical, pivot of bad shape, world up read, guess pending": (
+        "#240: rotate_vertical reads world up on the source before the "
+        "kernel refuses the pivot's shape"
+    ),
+    "scale, nan, guess pending": (
+        "#240: the copy makes the source's world-up guess before the offsets refuse scale(nan)"
+    ),
+    "scale, inf, guess pending": (
+        "#240: the copy makes the source's world-up guess before the offsets refuse scale(inf)"
     ),
 }
 # Theoretical, by Victor's triage (#241, round 3, and #242): each needs a
@@ -462,7 +487,7 @@ ACCEPTED_FAULTS = {
 }
 
 
-@pytest.mark.parametrize(("refusal", "make"), _cases(REFUSALS, SOURCES, COPY_FAULTS))
+@pytest.mark.parametrize(("refusal", "make"), _cases(REFUSALS, list(CLIPS), COPY_FAULTS))
 def test_a_refused_copy_leaves_the_source_as_it_was(refusal, make):
     clip, twin = make(), make()
     with warnings.catch_warnings():

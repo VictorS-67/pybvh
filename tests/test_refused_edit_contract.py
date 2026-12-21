@@ -46,7 +46,8 @@ def _guess_pending() -> Bvh:
 
 
 def _guess_made() -> Bvh:
-    """bvh_test1 as read: its world up is guessed, and warned about, at load."""
+    """bvh_test1 as read: its world up is guessed at load, which warns of
+    nothing."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return read_bvh_file(BVH_DIR / "bvh_test1.bvh")

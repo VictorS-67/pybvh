@@ -355,28 +355,26 @@ IN_PLACE_FAULTS = {
         "before the offsets refuse it"
     ),
     "rotate_vertical, pivot of bad shape, guess pending": (
-        "the pivot= case of #241, round 3: the edit target's world-up guess "
-        "warns before the kernel refuses the pivot's shape"
+        "#240: the edit target's world-up guess warns before the kernel refuses the pivot's shape"
     ),
     "rotate_vertical, pivot of bad shape, world up read, guess pending": (
-        "the pivot= case of #241, round 3: rotate_vertical reads world up, "
-        "whose guess warns, before the kernel refuses the pivot's shape"
+        "#240: rotate_vertical reads world up, whose guess warns, before the "
+        "kernel refuses the pivot's shape"
     ),
     "rotate_vertical, pivot of bad shape, world up read, no frames": (
-        "as found by #242: rotate_vertical reads world up before the kernel "
-        "refuses the pivot's shape, so the clip makes its guess"
+        "#240: rotate_vertical reads world up before the kernel refuses the "
+        "pivot's shape, so the clip makes its guess"
     ),
     "reorient_world_up, unknown axis, guess pending": (
-        "as found by #242: reorient_world_up reads world up, whose guess "
-        "warns, before it checks new_up"
+        "#240: reorient_world_up reads world up, whose guess warns, before it checks new_up"
     ),
     "reorient_world_up, unknown axis, no frames": (
-        "as found by #242: reorient_world_up reads world up before it checks "
-        "new_up, so the clip makes its guess"
+        "#240: reorient_world_up reads world up before it checks new_up, so "
+        "the clip makes its guess"
     ),
     "reorient_rest_up, unknown axis, no frames": (
-        "as found by #242: reorient_rest_up reads rest up, which makes the "
-        "world-up guess, before it checks new_up"
+        "#240: reorient_rest_up reads rest up, which makes the world-up "
+        "guess, before it checks new_up"
     ),
 }
 
@@ -407,36 +405,37 @@ SOURCES = ["guess made", "no frames"]
 # of the source inherit.
 COPY_FAULTS = {
     "reorient_rest_up, unknown axis, no frames": (
-        "as found by #242: reorient_rest_up reads rest up on the source, "
-        "which makes its world-up guess, before it checks new_up"
+        "#240: reorient_rest_up reads rest up on the source, which makes its "
+        "world-up guess, before it checks new_up"
     ),
     "reorient_world_up, unknown axis, no frames": (
-        "as found by #242: reorient_world_up reads world up on the source before it checks new_up"
+        "#240: reorient_world_up reads world up on the source before it checks new_up"
     ),
     "rotate_vertical, pivot of bad shape, world up read, no frames": (
-        "noted theoretical on #241, round 3: rotate_vertical reads world up "
-        "on the source before the copy"
+        "#240: rotate_vertical reads world up on the source before the "
+        "kernel refuses the pivot's shape"
     ),
 }
+# Theoretical, by Victor's triage (#241, round 3, and #242): each needs a
+# clip with no frames.
 ACCEPTED_FAULTS = {
     "mirror, no frames": (
-        "noted theoretical on #241, round 3: the automatic-axis mirror reads "
-        "rest left on the source before the copy"
+        "theoretical (#241, round 3): the automatic-axis mirror reads rest "
+        "left on the source before the copy"
     ),
     "rotate_vertical, no frames": (
-        "noted theoretical on #241, round 3: rotate_vertical reads world up "
-        "on the source before the copy"
+        "theoretical (#241, round 3): rotate_vertical reads world up on the source before the copy"
     ),
     "reorient_rest_forward, no frames": (
-        "as found by #242: reorient_rest_forward reads rest up and rest "
+        "theoretical (#242): reorient_rest_forward reads rest up and rest "
         "forward on the source, which makes its world-up guess"
     ),
     "reorient_rest_up, no frames": (
-        "as found by #242: reorient_rest_up reads rest up on the source, "
+        "theoretical (#242): reorient_rest_up reads rest up on the source, "
         "which makes its world-up guess"
     ),
     "reorient_world_up, no frames": (
-        "as found by #242: reorient_world_up reads world up on the source"
+        "theoretical (#242): reorient_world_up reads world up on the source"
     ),
 }
 

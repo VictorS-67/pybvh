@@ -186,6 +186,13 @@ def _rotations(clip: Bvh, size: int, extra_frames: int = 1) -> np.ndarray:
     return np.tile(rows, (clip.frame_count + extra_frames, clip.joint_count) + (1,) * rows.ndim)
 
 
+def _rest_up(clip: Bvh) -> str:
+    """The rest up of a clip that holds only the clip's skeleton, which is
+    the clip's own on every clip here: it reads nothing on the clip but its
+    node table, which makes no world-up guess."""
+    return Bvh(nodes=nodes_from_table(clip.to_node_table())).rest_up
+
+
 # Each edit, and the calls it refuses: one per point where a refusal runs,
 # where that point is cheap to name (before or after the copy, after a write).
 REFUSED: dict[str, dict[str, Refusal]] = {
@@ -247,6 +254,12 @@ REFUSED: dict[str, dict[str, Refusal]] = {
     "reorient_rest_forward": {
         "unknown axis": Refusal(
             lambda c, i: c.reorient_rest_forward("up", inplace=i), ValueError, "Axis must be one of"
+        ),
+        # Checked after the axis is read, against the clip's rest up.
+        "along rest up": Refusal(
+            lambda c, i: c.reorient_rest_forward(_rest_up(c), inplace=i),
+            ValueError,
+            "cannot be parallel to rest_up",
         ),
     },
     "reorient_rest_up": {
@@ -419,6 +432,14 @@ IN_PLACE_FAULTS = {
         "#240: reorient_rest_up reads rest up, which makes the world-up "
         "guess without its warning, before it checks new_up"
     ),
+    "reorient_rest_forward, along rest up, no frames": (
+        "#240: reorient_rest_forward reads rest up, which makes the world-up "
+        "guess, before it refuses new_forward"
+    ),
+    "reorient_rest_forward, along rest up, guess pending": (
+        "#240: reorient_rest_forward reads rest up, which makes the world-up "
+        "guess without its warning, before it refuses new_forward"
+    ),
 }
 
 
@@ -458,6 +479,14 @@ COPY_FAULTS = {
     "reorient_rest_up, unknown axis, guess pending": (
         "#240: reorient_rest_up reads rest up on the source, which makes its "
         "world-up guess, before it checks new_up"
+    ),
+    "reorient_rest_forward, along rest up, no frames": (
+        "#240: reorient_rest_forward reads rest up on the source, which makes "
+        "its world-up guess, before it refuses new_forward"
+    ),
+    "reorient_rest_forward, along rest up, guess pending": (
+        "#240: reorient_rest_forward reads rest up on the source, which makes "
+        "its world-up guess, before it refuses new_forward"
     ),
     "reorient_world_up, unknown axis, no frames": (
         "#240: reorient_world_up reads world up on the source before it checks new_up"

@@ -1,8 +1,8 @@
 name: Pull request events
 
-# Starts the merge-two-way workflow when a pull request is marked ready,
-# labelled, unlabelled, drafted or closed: that workflow lists this one under
-# workflow_run, and a workflow_run run uses the file on main. GitHub blocks
+# Starts the merge-two-way workflow on the events below: that workflow lists
+# this one by name under workflow_run, and a workflow_run run uses the file
+# on main. GitHub blocks
 # pull_request_target in public repositories by default since 2026-12-02
 # (#236), and pull_request runs a pull request's own copy of a file, so this
 # file only relays the event: no permissions, no checkout, no secret.
@@ -17,4 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
-      - run: echo "pull request ${{ github.event.pull_request.number }} ${{ github.event.action }}"
+      - run: echo "pull request $NUMBER $ACTION"
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}

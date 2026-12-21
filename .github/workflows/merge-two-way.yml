@@ -16,10 +16,11 @@ on:
     branches: [main]
   # check_suite would not do: it starts no workflow for a suite that GitHub
   # Actions created, which every check here is. A failed run counts too: its
-  # pull request no longer holds back the update of another. Pull request
-  # events relays a pull request marked ready, labelled, drafted or closed
-  # (a drafted or closed one may have held back the others), since GitHub
-  # blocks pull_request_target here by default (#236).
+  # pull request no longer holds back the update of another.
+  #
+  # Pull request events (pull-request-events.yml) relays the events of a
+  # pull request, since GitHub blocks pull_request_target here by default
+  # (#236): a pull request drafted or closed may have held back the others.
   workflow_run:
     workflows: [Tests, Lint, Typecheck, Docs, PR hygiene, Commit messages, Backend tests, Pull request events]
     types: [completed]

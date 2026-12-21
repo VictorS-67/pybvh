@@ -149,9 +149,10 @@ class Refusal(NamedTuple):
     match: str
 
 
-def _rotations(clip: Bvh, size: int) -> np.ndarray:
-    """Identity rotations, *size* numbers each, for one frame more than
-    the clip has: an array every ``from_*`` refuses."""
+def _rotations(clip: Bvh, size: int, extra_frames: int = 1) -> np.ndarray:
+    """Identity rotations, *size* numbers each, for each joint of the clip
+    and *extra_frames* frames more than it has: by default an array every
+    ``from_*`` refuses, with 0 one each takes."""
     identity = {
         3: [0.0, 0.0, 0.0],
         4: [1.0, 0.0, 0.0, 0.0],
@@ -159,7 +160,7 @@ def _rotations(clip: Bvh, size: int) -> np.ndarray:
         9: np.eye(3),
     }[size]
     rows = np.asarray(identity, dtype=np.float64)
-    return np.tile(rows, (clip.frame_count + 1, clip.joint_count) + (1,) * rows.ndim)
+    return np.tile(rows, (clip.frame_count + extra_frames, clip.joint_count) + (1,) * rows.ndim)
 
 
 # Each edit, and the calls it refuses: one per point where a refusal runs,
@@ -283,6 +284,29 @@ REFUSED: dict[str, dict[str, Refusal]] = {
 }
 
 
+# Each edit, and a call of it that it takes, with inplace=False.
+ACCEPTED: dict[str, Callable[[Bvh], Any]] = {
+    "add_position_noise": lambda c: c.add_position_noise(1.0, rng=np.random.default_rng(0)),
+    "add_rotation_noise": lambda c: c.add_rotation_noise(0.1, rng=np.random.default_rng(0)),
+    "change_euler_order": lambda c: c.change_euler_order("XYZ"),
+    "drop_frames": lambda c: c.drop_frames(0.5, rng=np.random.default_rng(0)),
+    "from_6d": lambda c: c.from_6d(_rotations(c, 6, extra_frames=0)),
+    "from_axisangle": lambda c: c.from_axisangle(_rotations(c, 3, extra_frames=0)),
+    "from_quat": lambda c: c.from_quat(_rotations(c, 4, extra_frames=0)),
+    "from_rotmat": lambda c: c.from_rotmat(_rotations(c, 9, extra_frames=0)),
+    # The lateral axis read from the clip's rest left.
+    "mirror": lambda c: c.mirror(),
+    "reorient_rest_forward": lambda c: c.reorient_rest_forward("+x"),
+    "reorient_rest_up": lambda c: c.reorient_rest_up("+y"),
+    "reorient_world_up": lambda c: c.reorient_world_up("+y"),
+    "retarget": lambda c: c.retarget(_guess_made().scale(2.0)),
+    # World up read from the clip.
+    "rotate_vertical": lambda c: c.rotate_vertical(1.0),
+    "scale": lambda c: c.scale(2.0),
+    "translate_root": lambda c: c.translate_root((1.0, 2.0, 3.0)),
+}
+
+
 def _edits_taking_inplace() -> set[str]:
     """The public methods of ``Bvh`` with an ``inplace`` parameter."""
     return {
@@ -292,24 +316,29 @@ def _edits_taking_inplace() -> set[str]:
     }
 
 
-def test_every_edit_that_takes_inplace_has_a_row():
-    missing = sorted(_edits_taking_inplace() - REFUSED.keys())
-    assert not missing, f"no row of refused arguments for: {', '.join(missing)}"
+@pytest.mark.parametrize("table", [REFUSED, ACCEPTED], ids=["refused", "accepted"])
+def test_every_edit_that_takes_inplace_has_a_row(table):
+    missing = sorted(_edits_taking_inplace() - table.keys())
+    assert not missing, f"no row for: {', '.join(missing)}"
 
 
-def _cases(clips: list[str], faults: dict[str, str]) -> list[Any]:
-    """Each row on each of *clips*; a case named in *faults*, a fault
-    known on ``main``, is a strict xfail with its reason."""
+REFUSALS = {
+    f"{edit}, {row}": refusal for edit, rows in REFUSED.items() for row, refusal in rows.items()
+}
+
+
+def _cases(rows: dict[str, Any], clips: list[str], faults: dict[str, str]) -> list[Any]:
+    """Each of *rows* on each of *clips*; a case named in *faults*, a
+    fault known on ``main``, is a strict xfail with its reason."""
     faults = dict(faults)
     cases = []
-    for edit, rows in REFUSED.items():
-        for row, refusal in rows.items():
-            for clip in clips:
-                case = f"{edit}, {row}, {clip}"
-                marks = []
-                if case in faults:
-                    marks = [pytest.mark.xfail(strict=True, reason=faults.pop(case))]
-                cases.append(pytest.param(refusal, CLIPS[clip], id=case, marks=marks))
+    for row, value in rows.items():
+        for clip in clips:
+            case = f"{row}, {clip}"
+            marks = []
+            if case in faults:
+                marks = [pytest.mark.xfail(strict=True, reason=faults.pop(case))]
+            cases.append(pytest.param(value, CLIPS[clip], id=case, marks=marks))
     assert not faults, f"known faults that name no case: {sorted(faults)}"
     return cases
 
@@ -352,7 +381,7 @@ IN_PLACE_FAULTS = {
 }
 
 
-@pytest.mark.parametrize(("refusal", "make"), _cases(list(CLIPS), IN_PLACE_FAULTS))
+@pytest.mark.parametrize(("refusal", "make"), _cases(REFUSALS, list(CLIPS), IN_PLACE_FAULTS))
 def test_a_refused_in_place_edit_changes_nothing(refusal, make):
     clip, twin = make(), make()
     # Warnings as errors: a warning given before the refusal raises
@@ -361,4 +390,71 @@ def test_a_refused_in_place_edit_changes_nothing(refusal, make):
         warnings.simplefilter("error")
         with pytest.raises(refusal.error, match=refusal.match):
             refusal.call(clip, True)
+    _assert_as_it_was(clip, twin)
+
+
+# ----------------------------------------------------------------------
+# Promise 2: a call with inplace=False leaves its source as it was
+# ----------------------------------------------------------------------
+
+# Not on a clip with frames whose guess is pending: a copy makes the guess
+# on its source first, so that the copy inherits it (ADR 0003).
+SOURCES = ["guess made", "no frames"]
+
+# The cases that fail on main, and why. On a clip with no frames, an edit
+# that reads world up, rest up or rest left on its source, not on its copy,
+# makes the source's world-up guess, which the copy and every later copy
+# of the source inherit.
+COPY_FAULTS = {
+    "reorient_rest_up, unknown axis, no frames": (
+        "as found by #242: reorient_rest_up reads rest up on the source, "
+        "which makes its world-up guess, before it checks new_up"
+    ),
+    "reorient_world_up, unknown axis, no frames": (
+        "as found by #242: reorient_world_up reads world up on the source before it checks new_up"
+    ),
+    "rotate_vertical, pivot of bad shape, world up read, no frames": (
+        "noted theoretical on #241, round 3: rotate_vertical reads world up "
+        "on the source before the copy"
+    ),
+}
+ACCEPTED_FAULTS = {
+    "mirror, no frames": (
+        "noted theoretical on #241, round 3: the automatic-axis mirror reads "
+        "rest left on the source before the copy"
+    ),
+    "rotate_vertical, no frames": (
+        "noted theoretical on #241, round 3: rotate_vertical reads world up "
+        "on the source before the copy"
+    ),
+    "reorient_rest_forward, no frames": (
+        "as found by #242: reorient_rest_forward reads rest up and rest "
+        "forward on the source, which makes its world-up guess"
+    ),
+    "reorient_rest_up, no frames": (
+        "as found by #242: reorient_rest_up reads rest up on the source, "
+        "which makes its world-up guess"
+    ),
+    "reorient_world_up, no frames": (
+        "as found by #242: reorient_world_up reads world up on the source"
+    ),
+}
+
+
+@pytest.mark.parametrize(("refusal", "make"), _cases(REFUSALS, SOURCES, COPY_FAULTS))
+def test_a_refused_copy_leaves_the_source_as_it_was(refusal, make):
+    clip, twin = make(), make()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        with pytest.raises(refusal.error, match=refusal.match):
+            refusal.call(clip, False)
+    _assert_as_it_was(clip, twin)
+
+
+@pytest.mark.parametrize(("call", "make"), _cases(ACCEPTED, SOURCES, ACCEPTED_FAULTS))
+def test_an_accepted_copy_leaves_the_source_as_it_was(call, make):
+    clip, twin = make(), make()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        call(clip)
     _assert_as_it_was(clip, twin)

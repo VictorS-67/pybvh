@@ -3,14 +3,13 @@ data of a page's pictures from the runs of a review."""
 
 from __future__ import annotations
 
-import inspect
 import runpy
 from fnmatch import fnmatchcase
 from pathlib import Path
 
 import pytest
 
-from pybvh import Bvh
+from pybvh import Bvh, bvhplot, io
 
 REPO = Path(__file__).resolve().parent.parent
 PART = REPO / "scripts" / "review_page"
@@ -48,12 +47,12 @@ def test_two_clips_give_the_same_words_only_when_they_are_the_same(measure):
     assert plain("a word") is NotImplemented
 
 
-def test_each_method_that_the_probe_skips_exists(measure):
-    methods = [f"pybvh.Bvh.{name}" for name, _ in inspect.getmembers(Bvh)]
+def test_each_function_that_the_probe_skips_exists(measure):
+    owners = {"pybvh.Bvh": Bvh, "pybvh.bvhplot": bvhplot, "pybvh.io": io}
+    names = [f"{owner}.{name}" for owner, thing in owners.items() for name in dir(thing)]
 
     for pattern in measure["SKIP"]:
-        if pattern.startswith("pybvh.Bvh."):
-            assert any(fnmatchcase(name, pattern) for name in methods), pattern
+        assert any(fnmatchcase(name, pattern) for name in names), pattern
 
 
 def test_every_backend_of_render_is_a_run(measure):

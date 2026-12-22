@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from pybvh import Bvh, bvhplot, read_bvh_file
+from pybvh.bvhnode import BvhNode
 
 LIBRARIES = ["pybvh", "pybvh_ml", "pybvh_qualities"]  # the last two run where they are installed
 TAKES = "a clip"
@@ -79,7 +80,7 @@ def plain(x: object, again) -> object:
             *map(again, (x.joint_names, x.root_pos, x.joint_angles, offsets)),
             x.world_up,
         ]
-    if type(x).__name__.endswith(("Joint", "Node", "Root", "EndSite")):
+    if isinstance(x, BvhNode):
         return ["node", again(x.name), again(np.asarray(x.offset))]
     return NotImplemented
 

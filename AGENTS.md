@@ -20,6 +20,10 @@ Only the `wontfix` role has a label in this repo; for the other four roles the s
 
 Single-context: root `GLOSSARY.md` (the terms) + `CONTEXT.md` (the architecture) + `docs/adr/`. See `docs/agents/domain.md`.
 
+### Review pages
+
+The skill `review-page` shows a person the options of an open decision. pybvh's part is `scripts/review_page/`; read `docs/agents/review-page.md` before making a page, and before changing a name that the part uses.
+
 ### PR body
 
 Load `mattpocock-skills:pr` before writing a PR body, for the forms of the Change outline's views and of before-and-after evidence. `.github/PULL_REQUEST_TEMPLATE.md` and `CONTRIBUTING.md` ("The pull request body") hold the sections and their order.

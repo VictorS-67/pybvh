@@ -35,8 +35,8 @@ SKIP = {
     "pybvh.Bvh.render": "it writes a file; pybvh.bvhplot.render runs",
     "pybvh.Bvh.write": "it writes a file",
     "pybvh.Bvh.from_*": "it reads no clip",
-    "*.play": "it draws a window",
-    "*.write_bvh_file": "it writes a file",
+    "pybvh.bvhplot.play": "it draws a window",
+    "pybvh.io.write_bvh_file": "it writes a file",
     "pybvh.bvhplot.render": "it runs once for each backend",
 }
 
@@ -71,17 +71,29 @@ def fresh(clip: Bvh) -> Bvh:
     return clip.copy()
 
 
+def place(node: BvhNode) -> list[int]:
+    """Where a node is in its tree: which child to take at each step from the top node."""
+    steps = []
+    while node.parent is not None:
+        steps.append(next(i for i, n in enumerate(node.parent.children) if n is node))
+        node = node.parent
+    return steps[::-1]
+
+
 def plain(x: object, again) -> object:
     """A clip or a node as names and numbers; the probe knows the other kinds of result."""
     if isinstance(x, Bvh):
-        offsets = np.array([n.offset for n in x.nodes])
-        return [
-            "clip",
-            *map(again, (x.joint_names, x.root_pos, x.joint_angles, offsets)),
-            x.world_up,
-        ]
+        try:
+            up = x.world_up
+        except ValueError:  # several figures, none of them named
+            up = None
+        # The anchor that somebody named. The one that pybvh finds is a result of its own: with it
+        # here, a change to how it is found would show in every function that gives a clip.
+        named = x._body_anchor_setting
+        motion = (x.root_pos, x.joint_angles, x.joint_translations, x.frame_time)
+        return ["clip", *map(again, (x.to_node_table(), *motion, up, named))]
     if isinstance(x, BvhNode):
-        return ["node", again(x.name), again(np.asarray(x.offset))]
+        return ["node", again(x.name), again(np.asarray(x.offset)), place(x)]
     return NotImplemented
 
 
@@ -94,8 +106,8 @@ def render_with(backend: str, every_setting):
             bvhplot.render(clip, to, backend=backend, resolution=(160, 120), fps=10, **more)
             return hashlib.sha256(to.read_bytes()).hexdigest()[:16]
 
-    run = every_setting(once, bvhplot.render)
-    return lambda clip: run(clip[:: max(1, clip.frame_count // 6)])
+    # render is looked up in the run: a version without it fails here alone.
+    return lambda clip: every_setting(once, bvhplot.render)(clip[:: max(1, clip.frame_count // 6)])
 
 
 def training(clip: Bvh) -> object:

@@ -16,9 +16,9 @@ A change to a public name of `Bvh`, of `bvhplot.render` or of pybvh-ml may need 
 - Two people in one file. The reader needs `world_up` for it, or most functions stop.
 - Two joints that share a name.
 
-No file in the repo holds the last three. The finished reviews in the skill's `examples/` hold scripts that write them from `bvh_test1`.
+`bvh_data/synthetic/` holds files with two figures (`two_figures_moving_root.bvh`, `two_figures_static_root.bvh`), with another node on top and with joints that also translate; its `README.md` says what each is for. The finished reviews in the skill's `examples/` hold scripts that write such files from the movement of `bvh_test1`.
 
-A row of `examples.json` holds `id`, `file` (without `.bvh`) and, where needed, `world_up` and `anchor` (a joint name, or a node's number). It also holds `names` where another example has the same joints under other names: this example's name to the other's. The correct answer is then compared in the other's names.
+A row of `examples.json` holds `id`, `file` (without `.bvh`) and, where needed, `world_up` and `anchor` (a joint name, or a node's number). Where a failing example has the same joints under other names, the row of the example that holds its **correct answer** also holds `names`: its own names to those of the failing one.
 
 ## What counts as correct
 
@@ -31,4 +31,4 @@ A run in `runs/<option>.json` holds `side` (the axis that goes across the page) 
 - **Another pose or movement.** An example holds the clips `before`, `after` and `right`, and `pairs`, the left and right joints that the code pairs. A step of `review.json` may name joints in `names`, or show the pairs with `pairs`.
 - **A path on the floor.** The file holds `view`, the two axes of the picture. An example holds the clip `before`, `trail`, `right_trail`, `floor` (the outline of the ground), and `map` and `right_map`, pybvh's own picture from above as an image address. A step may name joints in `names`, give them other words in `labels`, and show a `trail`, `today` or `right`.
 
-`still` in `review.json` is the frame that a picture that does not move shows; it is 14 when left out. Choose one that shows the body from the front.
+`still` in `review.json` is the frame that a picture that does not move shows; it is 14 when left out, and the last frame of a shorter clip. Choose one that shows the body from the front.

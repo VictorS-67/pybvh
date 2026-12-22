@@ -56,6 +56,10 @@
     const PATH = !!Object.values(X)[0].trails; // the result is a path on the floor, not another movement
     let map = false; // pybvh's own map from above is shown, in place of the movement
     const sideOf = (n) => (/^Left/.test(n) ? "l" : /^Right/.test(n) ? "r" : "m");
+    const isWorld = (d, i) => d.names[i] === "World",
+      isBody = (n) => /^Hips/.test(n);
+    // A result may have a tree of its own: `whose` is right, today or another option.
+    const skeletonOf = (ex, whose) => (X[ex].skeletons || {})[whose] || X[ex];
     const boxOf = (ex) => {
       if (PATH) {
         const all = [...X[ex].before.flat(), ...X[ex].floor.flat()],
@@ -65,8 +69,9 @@
           c = Math.min(...ys) - 6;
         return [a - 3, c, Math.max(...xs) - a + 6, Math.max(...ys) - c + 3];
       }
-      const skip = X[ex].names[0] === "World" ? 1 : 0,
-        all = ["before", "right", "today"].flatMap((k) => X[ex][k] || []).flatMap((f) => f.slice(skip)),
+      const all = ["before", "right", "today"].flatMap((k) =>
+          (X[ex][k] || []).flatMap((f) => f.slice(isWorld(skeletonOf(ex, k), 0) ? 1 : 0)),
+        ),
         xs = all.map((p) => p[0]),
         ys = all.map((p) => p[1]);
       const a = Math.min(...xs),
@@ -77,10 +82,8 @@
       return [a - pad, -d - pad, b - a + 2 * pad, d - c + 2 * pad];
     };
     const BOX = Object.fromEntries(Object.keys(X).map((ex) => [ex, boxOf(ex)]));
-    const isWorld = (d, i) => d.names[i] === "World",
-      isBody = (n) => /^Hips/.test(n);
-    function body(ex, pose) {
-      const d = X[ex],
+    function body(ex, pose, whose) {
+      const d = skeletonOf(ex, whose),
         w = BOX[ex][3] / 48;
       let s = "";
       if (PATH)
@@ -129,8 +132,8 @@
       topNode(ex, X[ex].before[f], k);
     const svg = (ex, inner, attr = "", box = BOX[ex]) =>
       `<svg viewBox="${box.join(" ")}" role="img" ${attr}>${inner}</svg>`;
-    const near = (ex, pose, pad) => {
-      const p = pose.slice(isWorld(X[ex], 0) ? 1 : 0),
+    const near = (ex, pose, pad, whose) => {
+      const p = pose.slice(isWorld(skeletonOf(ex, whose), 0) ? 1 : 0),
         xs = p.map((q) => q[0]),
         ys = p.map((q) => -q[1]),
         a = Math.min(...xs) - pad,
@@ -180,7 +183,8 @@
           s += `<path d="M${p[0]} ${-p[1]}Q${(p[0] + q[0]) / 2} ${y} ${q[0]} ${-q[1]}" fill="none" stroke="var(--ink)" stroke-width="${w * 0.28}" stroke-dasharray="${w * 0.7} ${w * 0.5}" opacity=".75"/>`;
         });
       d.names.forEach((n, i) => {
-        if (d.end[i] || !/^(Left|Right)/.test(n)) return;
+        const side = /^(Left|Right)/.test(n);
+        if (d.end[i] || (!side && !named(i))) return;
         const p = pose[i],
           ok = paired.has(i);
         if (!step.pairs) {
@@ -188,6 +192,7 @@
             s += `<circle cx="${p[0]}" cy="${-p[1]}" r="${w * 1.15}" fill="var(--bg)" stroke="var(--ink)" stroke-width="${w * 0.35}"/>${label(i, n, p)}`;
           return;
         }
+        if (!side) return;
         s += `<circle cx="${p[0]}" cy="${-p[1]}" r="${w * (ok ? 0.9 : 1.5)}" fill="${ok ? "var(--bg)" : "var(--hot)"}" stroke="${ok ? "var(--ink)" : "#141414"}" stroke-width="${w * 0.35}"/>`;
         if (!ok)
           s += `<text x="${p[0]}" y="${-p[1] + w * 0.75}" font-size="${w * 2.1}" font-weight="700" text-anchor="middle" fill="#141414">?</text>`;
@@ -218,7 +223,7 @@
           if (PATH) {
             const f = frame === null ? X[ex].still : Math.min(frame % (list.length + 10), list.length - 1);
             e.innerHTML = scene(ex, f, k === "before" ? "" : k);
-          } else e.innerHTML = body(ex, list[(frame ?? X[ex].still) % list.length]);
+          } else e.innerHTML = body(ex, list[(frame ?? X[ex].still) % list.length], k);
         });
       },
       why: (ex, step) =>
@@ -233,8 +238,9 @@
       cell(ex, option, right) {
         const label = `aria-label="${right ? "correct" : "wrong"}"`;
         if (PATH) return svg(ex, scene(ex, X[ex].still, option, 1.6), label);
-        const pose = right ? X[ex].right[X[ex].still] : X[ex].poses[option];
-        return pose && svg(ex, body(ex, pose), label, near(ex, pose, 8));
+        const whose = right ? "right" : option,
+          pose = right ? X[ex].right[X[ex].still] : X[ex].poses[option];
+        return pose && svg(ex, body(ex, pose, whose), label, near(ex, pose, 8, whose));
       },
     };
   }

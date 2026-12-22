@@ -97,6 +97,81 @@ def test_two_nodes_of_one_name_and_offset_have_other_words(measure):
     assert words(measure, first) != words(measure, second)
 
 
+def table(*rows):
+    """The nodes of a small tree: each row is a name, a parent and an offset, without a name an end site."""
+    nodes = [{"parent": parent, "offset": offset} for _, parent, offset in rows]
+    for node, (name, parent, _) in zip(nodes, rows, strict=True):
+        if name:
+            node.update(name=name, rot_channels=[] if parent is None else ["Z", "X", "Y"])
+    nodes[0]["pos_channels"] = []
+    return nodes_from_table(nodes)
+
+
+def renamed(measure, names):
+    """``words`` with the names of a row of ``examples.json`` put in, as the probe does."""
+
+    def again(x):
+        if isinstance(x, str):
+            return names.get(x, x)
+        if isinstance(x, (list, tuple)):
+            return [again(v) for v in x]
+        own = measure["plain"](x, again)
+        return getattr(x, "tolist", lambda: x)() if own is NotImplemented else own
+
+    return again
+
+
+def test_a_clip_with_joints_renamed_has_the_same_words_under_their_names(measure, six_channels):
+    names = {f"b_{name}": name for name in six_channels.joint_names}
+    rows = six_channels.to_node_table()
+    for row in rows:
+        row["name"] = f"b_{row['name']}"
+    motion = (six_channels.root_pos, six_channels.joint_angles, six_channels.frame_time)
+    other = Bvh(nodes_from_table(rows), *motion, joint_translations=six_channels.joint_translations)
+
+    assert renamed(measure, names)(other) == words(measure, six_channels)
+    assert words(measure, other) != words(measure, six_channels)
+
+
+def test_an_end_site_is_told_by_its_joint(measure):
+    top, up = ("Hips", None, [0, 0, 0]), [0, 1, 0]
+    _, _, left, _, right = table(top, ("L", 0, up), (None, 1, up), ("R", 0, up), (None, 3, up))
+    _, _, twin = table(top, ("b_L", 0, up), (None, 1, up))
+
+    assert words(measure, left) != words(measure, right)
+    assert renamed(measure, {"b_L": "L"})(twin) == words(measure, left)
+
+
+def test_a_node_has_the_same_words_under_another_top_node(measure):
+    _, toe = table(("Hips", None, [0, 0, 0]), ("Toe", 0, [1, 0, 0]))
+    _, _, under = table(("World", None, [0, 0, 0]), ("Hips", 0, [0, 0, 0]), ("Toe", 1, [1, 0, 0]))
+
+    assert words(measure, toe) == words(measure, under)
+
+
+def test_two_nodes_of_one_name_are_those_of_a_clip_that_names_them_apart(measure):
+    top = ("World", None, [0, 0, 0])
+    _, *same = table(top, ("Hand", 0, [1, 0, 0]), ("Hand", 0, [1, 0, 0]))
+    _, *apart = table(top, ("Hand", 0, [1, 0, 0]), ("Hand_2", 0, [1, 0, 0]))
+
+    again = renamed(measure, {"Hand_2": "Hand"})
+    assert again(apart) == words(measure, same)
+    # The probe puts the results of a function with settings into words first, then changes the names.
+    assert again(words(measure, apart)) == words(measure, same)
+
+
+def test_two_joints_of_one_name_in_a_chain_have_other_words(measure):
+    _, upper, lower = table(("Hips", None, [0, 0, 0]), ("Arm", 0, [1, 0, 0]), ("Arm", 1, [1, 0, 0]))
+
+    assert words(measure, upper) != words(measure, lower)
+
+
+def test_a_version_without_the_node_table_still_gives_a_clip(measure, six_channels, monkeypatch):
+    monkeypatch.delattr(Bvh, "to_node_table")
+
+    assert words(measure, six_channels)[0] == "clip"
+
+
 def test_each_function_that_the_probe_skips_exists(measure):
     owners = {"pybvh.Bvh": Bvh, "pybvh.bvhplot": bvhplot, "pybvh.io": io}
     names = [f"{owner}.{name}" for owner, thing in owners.items() for name in dir(thing)]
@@ -164,6 +239,26 @@ def test_a_result_with_another_tree_brings_its_own_skeleton(figures):
 
     assert drawn["skeletons"] == {"right": longer, "plan": longer}
     assert drawn["poses"]["plan"] == drawn["right"][0] == [[47, 0], [-1, 0], [1, 9]]
+
+
+def test_a_renamed_top_node_does_not_move_the_picture(figures):
+    pos = [[[50, 0, 0], [2, 0, 0], [4, 0, 9]]] * 20
+    world = {**movement(pos), "names": ["World", "Hips", "Head"], "parent": [-1, 0, 1]}
+    world["end"] = [False, False, True]
+    runs = pose_runs(today=world, plan={**world, "names": ["Origin", "Hips", "Head"]})
+    for run in runs.values():
+        run["bad"].update(before=world, right=world)
+
+    poses = figures({"examples": [{"id": "bad"}]}, runs)["bad"]["poses"]
+
+    assert poses["plan"] == poses["today"]
+
+
+def test_an_option_may_not_have_the_name_of_the_correct_result(figures):
+    runs = pose_runs(today=movement(FRAMES), right=movement(FRAMES))
+
+    with pytest.raises(SystemExit, match="right"):
+        figures({"examples": [{"id": "bad"}]}, runs)
 
 
 def test_a_short_clip_is_still_at_its_last_frame(figures):

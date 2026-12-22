@@ -9,18 +9,24 @@ that goes across the page) and each example's results: ``before``, ``after`` and
 
 from __future__ import annotations
 
+import sys
+
 STILL = 14  # the frame of a picture that does not move, where the words of the page name none
 
 
-def seen_from_the_front(shape: dict | None, side: int) -> list | None:
+def same_tree(shape: dict, before: dict) -> bool:
+    return all(shape[key] == before[key] for key in ("parent", "end"))
+
+
+def seen_from_the_front(shape: dict | None, side: int, before: dict) -> list | None:
     """Each frame's points as [across, up], the picture centred on its own movement.
 
     ``side`` is the axis that goes across the page. A top node named World, above the bodies, does
-    not count for the centre.
+    not count for the centre. A shape with the tree of ``before`` is drawn with its names.
     """
     if shape is None:
         return None
-    first = 1 if shape["names"][0] == "World" else 0
+    first = 1 if (before if same_tree(shape, before) else shape)["names"][0] == "World" else 0
     across = [p[side] for frame in shape["pos"] for p in frame[first:]]
     middle = (min(across) + max(across)) / 2
     return [[[round(p[side] - middle, 1), round(p[2], 1)] for p in frame] for frame in shape["pos"]]
@@ -44,18 +50,18 @@ def pose_figure(ex: str, runs: dict, side: int, still: int) -> dict:
     def pose(after: dict | None) -> list | None:
         if after is None or still >= len(after["pos"]):
             return None
-        return seen_from_the_front(after, side)[still]
+        return seen_from_the_front(after, side, before)[still]
 
     return {
         **skeleton(before),
         "skeletons": {
             name: skeleton(shape)
             for name, shape in results.items()
-            if shape and any(shape[key] != before[key] for key in ("parent", "end"))
+            if shape and not same_tree(shape, before)
         },
-        "before": seen_from_the_front(before, side),
-        "right": seen_from_the_front(run["right"], side),
-        "today": seen_from_the_front(run["after"], side),
+        "before": seen_from_the_front(before, side, before),
+        "right": seen_from_the_front(run["right"], side, before),
+        "today": seen_from_the_front(run["after"], side, before),
         "poses": {name: pose(shape) for name, shape in results.items() if name != "right"},
         "pairs": run["pairs"],
     }
@@ -90,6 +96,10 @@ def path_figure(ex: str, runs: dict, view: list) -> dict:
 
 def figures(words: dict, runs: dict) -> dict:
     """What ``figure.html`` draws of each example. ``words`` is ``review.json``."""
+    if "right" in runs:
+        sys.exit(
+            'An option has the id "right", the name of the correct result: give it another id.'
+        )
     side, view = runs["today"]["side"], runs["today"].get("view")
     still = words.get("still", STILL)
     drawn = {}

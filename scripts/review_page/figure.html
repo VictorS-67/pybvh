@@ -172,7 +172,7 @@
           below = !left && inner,
           x = left ? p[0] + w * 2 : below ? p[0] : p[0] - w * 2,
           y = below ? -p[1] + w * 3.6 : -p[1] + w * 0.7;
-        return `<text x="${x}" y="${y}" font-size="${w * 2}" text-anchor="${left ? "start" : below ? "middle" : "end"}" fill="var(--ink)">${n}</text>`;
+        return `<text x="${x}" y="${y}" font-size="${w * 2}" text-anchor="${left ? "start" : below ? "middle" : "end"}" fill="var(--ink)">${esc(n)}</text>`;
       };
       let s = body(ex, pose);
       if (step.pairs)

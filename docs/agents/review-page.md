@@ -26,7 +26,7 @@ The same movement in a file without the cause of the fault gives the correct ans
 
 ## The figures
 
-A run in `runs/<option>.json` holds `side` (the axis that goes across the page) and each example. A clip in it is `names`, `parent`, `end` (true for an end site) and `pos` (frames, nodes, three coordinates, the third one up).
+A run in `runs/<option>.json` holds `side` (the axis that goes across the page) and each example. A clip in it is `names`, `parent`, `end` (true for an end site) and `pos` (frames, nodes, three coordinates, the third one up). No option has the id `right`: it is the name of the correct result.
 
 - **Another pose or movement.** An example holds the clips `before`, `after` and `right`, and `pairs`, the left and right joints that the code pairs. A step of `review.json` may name joints in `names`, or show the pairs with `pairs`.
 - **A path on the floor.** The file holds `view`, the two axes of the picture. An example holds the clip `before`, `trail`, `right_trail`, `floor` (the outline of the ground), and `map` and `right_map`, pybvh's own picture from above as an image address. A step may name joints in `names`, give them other words in `labels`, and show a `trail`, `today` or `right`.

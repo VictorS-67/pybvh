@@ -71,13 +71,28 @@ def fresh(clip: Bvh) -> Bvh:
     return clip.copy()
 
 
-def place(node: BvhNode) -> list[int]:
-    """Where a node is in its tree: which child to take at each step from the top node."""
-    steps = []
-    while node.parent is not None:
-        steps.append(next(i for i, n in enumerate(node.parent.children) if n is node))
-        node = node.parent
-    return steps[::-1]
+def called(node: BvhNode) -> list:
+    """A node's name. The reader makes the name of an end site, so its joint tells it."""
+    end = node.is_end_site()
+    return [end, node.parent.name if end else node.name]
+
+
+def alike(node: BvhNode) -> int:
+    """How many nodes before this one in its tree have its offset: it tells two of one name apart.
+
+    A node above it counts only with its name too, so that a clip with one more top node agrees, and
+    no other name counts, so that a clip that names its joints apart does.
+    """
+    above, top = [], node
+    while top.parent is not None:
+        top = top.parent
+        above.append(top)
+    count, left = 0, [top]
+    while (other := left.pop()) is not node:
+        if np.array_equal(other.offset, node.offset):
+            count += other.name == node.name or not any(other is n for n in above)
+        left.extend(reversed(getattr(other, "children", ())))  # an end site has none
+    return count
 
 
 def plain(x: object, again) -> object:
@@ -89,11 +104,21 @@ def plain(x: object, again) -> object:
             up = None
         # The anchor that somebody named. The one that pybvh finds is a result of its own: with it
         # here, a change to how it is found would show in every function that gives a clip.
-        named = x._body_anchor_setting
+        named = x.body_anchor if x.orientation_report.body_anchor_source == "set" else None
+        number = {id(n): i for i, n in enumerate(x.nodes)}
+        tree = [
+            [
+                called(n),
+                number.get(id(n.parent)),
+                np.asarray(n.offset),
+                [list(getattr(n, kind, ())) for kind in ("pos_channels", "rot_channels")],
+            ]
+            for n in x.nodes
+        ]
         motion = (x.root_pos, x.joint_angles, x.joint_translations, x.frame_time)
-        return ["clip", *map(again, (x.to_node_table(), *motion, up, named))]
+        return ["clip", *map(again, (tree, *motion, up, named))]
     if isinstance(x, BvhNode):
-        return ["node", again(x.name), again(np.asarray(x.offset)), place(x)]
+        return ["node", again(called(x)), again(np.asarray(x.offset)), alike(x)]
     return NotImplemented
 
 
